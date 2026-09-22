@@ -1,9 +1,10 @@
 # AI 学习助手
 
-面向小学五年级至高中阶段学生的学习工具与学习教练。当前版本 **V0.4（0.4.0）**：
-在 V0.3 的流式聊天之上加了 **SQLite 学习记录**——可以「开始学习」（选科目）、
-「结束本次学习」，每一轮问答都会落库，关掉页面 / 重启后端后重新打开还能看到记录；
-**没有任何内容的一轮不会保存，空记录也不会留在库里**。
+面向小学五年级至高中阶段学生的学习工具与学习教练。当前版本 **V0.5（0.5.0）**：
+在 V0.4 的学习记录之上加了 **问题分类器**——判断一个问题的科目、问题类型与难度，
+**优先用规则**处理明确样例，规则拿不准时才交给本地模型做严格结构化输出。
+分类结果是结构化的、可追踪的，**但本版本不改变回答方式**（没有提示等级、
+没有教学状态，也不会把分类结果喂回生成）。
 **仍不实现教学策略、知识点统计、错题表与长期画像。**
 
 ## 目录结构
@@ -34,6 +35,15 @@ project/
 │   │   │   ├── errors.py     结构化异常（session_not_found / finished / forbidden …）
 │   │   │   ├── deps.py       依赖注入（学生标识、Repository 装配）
 │   │   │   └── __main__.py   `python -m app.db`：初始化并打印数据库概要
+│   │   ├── classifier/       问题分类器（V0.5，只读，不影响回答方式）
+│   │   │   ├── taxonomy.py   唯一一份类别词表（科目 / 类型 / 难度 / needs_guidance）
+│   │   │   ├── models.py     分类结果契约 + 唯一的校验构造入口
+│   │   │   ├── base.py       QuestionClassifier 接口
+│   │   │   ├── rules.py      规则优先（关键词表 + 有序的问题类型规则）
+│   │   │   ├── model.py      模型严格结构化输出（JSON 约束 + 枚举校验）
+│   │   │   ├── fallback.py   可追踪的安全兜底
+│   │   │   ├── errors.py     结构化异常
+│   │   │   └── service.py    组合装配（规则 → 模型 → 兜底）+ 依赖注入
 │   │   ├── llm/              模型调用层（可替换接口 + 本地实现）
 │   │   │   ├── base.py       LLMClient 接口、LLMReply、LLMStreamDelta
 │   │   │   ├── local.py      LocalLLMClient（llama-server / 非思考模式 / 流式）
@@ -124,7 +134,7 @@ cd backend
 预期响应：
 
 ```json
-{ "status": "ok", "version": "0.4.0", "service": "ai-study-companion" }
+{ "status": "ok", "version": "0.5.0", "service": "ai-study-companion" }
 ```
 
 > 除前端静态文件、`/api/*`、`/docs`、`/openapi.json` 之外的路径不存在时返回 404，
@@ -351,6 +361,82 @@ V0.4 还没有历史列表入口，结束之后这段记录就不在界面上出
 > 流式接口的 session 校验发生在**流开始之前**，所以这三种错误返回的是普通 JSON
 > （HTTP 404 / 403 / 409），而不是一条 SSE `error` 事件。
 
+## 问题分类器（V0.5）
+
+判断学生当前问题的**科目**、**问题类型**与**难度**，产出一份固定的结构化结果。
+
+> **本版本只做标注，不改变回答方式。** 分类结果不会被喂回生成流程，聊天接口
+> 甚至没有引用分类器（有两条测试直接检查源码守着这条边界）。
+> 没有提示等级、没有教学状态、没有错题图片、没有云端模型——那些属于后续版本。
+
+### 数据契约
+
+```json
+{
+  "subject": "math",
+  "question_type": "problem_solving",
+  "difficulty": "elementary",
+  "needs_guidance": true
+}
+```
+
+在这四个必备字段之外，响应还会带上 `source`（`rule` / `model` / `fallback`）、
+`confidence`、`matched`、`fallback_reason`、`notes` 与两个中文名，方便排查
+"这条到底是谁判的、为什么降级"。
+
+### 类别
+
+| 维度 | 取值 |
+| --- | --- |
+| `subject` | `math` `chinese` `english` `physics` `chemistry` `biology` `history` `geography` `general` |
+| `question_type` | `fact` `concept` `problem_solving` `homework` `translation` `writing` `writing_review` `mistake_analysis` `review` `practice` `chat` `other` |
+| `difficulty` | `elementary` `junior` `senior` `unknown` |
+
+`needs_guidance` **不是**模型或调用方各自解释的：它由 `question_type` 集中推导
+（解题 / 作业 / 错题分析 / 作文修改属于需要引导的类型，问事实与问原理不属于），
+所以同一个类型不可能出现两种说法。词表只有一份，在
+`backend/app/classifier/taxonomy.py`。
+
+### 判断顺序
+
+```text
+规则命中    →  直接返回（零延迟、可复现、稳定）
+规则未命中  →  本地模型严格结构化输出（response_format=json_object + 枚举校验）
+模型失败    →  安全兜底 general / other / unknown + 可追踪的降级原因
+```
+
+"模型失败"包括服务没起来、超时、上游报错、没输出 JSON、以及**自造类别**
+（例如回了 `sports` 或 `math_homework`）。四种情况都不会把异常抛给调用方。
+
+### 接口
+
+`POST /api/classify`：只读诊断接口，请求体与 `POST /api/chat` 一致（同一个
+`message` 字段与长度上限）。
+
+```cmd
+curl -X POST http://127.0.0.1:8000/api/classify -H "Content-Type: application/json" -d "{\"message\":\"apple 是什么意思\"}"
+:: {"subject":"english","subject_label":"英语","question_type":"translation",
+::  "question_type_label":"翻译释义","difficulty":"unknown","difficulty_label":"未判断",
+::  "needs_guidance":false,"source":"rule","confidence":0.9,
+::  "matched":"latin-word&r-type-translation","fallback_reason":"","notes":[]}
+```
+
+### 固定测试集
+
+`backend/tests/data/question_classifier_cases.json`，共 **50 条**（V0.5 要求不少于 30 条），
+每条都有期望的科目 / 类型 / 难度。其中 3 条是**故意**留的模糊输入
+（`圆的面积`、`3x + 5 = 20`、`光合作用`——只甩一个名词短语，没问"是什么"），
+规则判不出意图、需要模型路径；其余 47 条要求规则直接命中。
+
+```cmd
+cd backend
+..\.venv\Scripts\python.exe -m pytest tests/test_classifier_rules.py -s
+```
+
+测试会打印**每一条错误案例**（期望值 vs 实际值），并断言整体符合率 ≥85%。
+实测：规则路径 47/50 = **94%**（只看明确样例则 47/47 = 100%），
+混合路径（含模型）50/50 = 100%。
+
 ## 前端启动（两种方式，任选一种）
 
 ### 方式一：同源打开（推荐，不需要跨域）
@@ -485,7 +571,7 @@ cd backend
 ..\.venv\Scripts\python.exe -m pytest tests/test_chat_stream.py
 ```
 
-当前共 **315 项**，全部不依赖真实模型、真实网络或真实 API Key：
+当前共 **478 项**，全部不依赖真实模型、真实网络或真实 API Key：
 
 | 文件 | 覆盖内容 |
 | --- | --- |
@@ -497,21 +583,30 @@ cd backend
 | `test_db_database.py` | 建表 / 迁移幂等 / 外键 / WAL / 初始化命令 / 路径解析 |
 | `test_session_repository.py` | 数据访问层：**回合原子写入与整段回滚**、**空白内容拒写**、**空 Session 清理**、级联删除、重启后可读 |
 | `test_session_api.py` | 创建 / 结束 / 读取记录，三种失败状态与科目校验、**启动清理空记录** |
-| `test_llm_local.py` | 本地客户端（一次性调用、错误映射、非思考过滤、空白回答判定） |
+| `test_classifier_taxonomy.py` | 词表不变量：枚举与规定逐字一致、中文名全覆盖、**提示词与词表不许手抄两份** |
+| `test_classifier_rules.py` | **固定测试集 50 条**（逐条输出错误案例 + 符合率）、5 条验收样例、规则优先级与长关键词加权 |
+| `test_classifier_model.py` | JSON 提取、**拒绝自造类别**、上游故障与取消、`needs_guidance` 不许被模型改写 |
+| `test_classifier_service.py` | 规则命中不调模型、模型降级、**规则表炸了也不能整条链失效**、混合路径 50/50 |
+| `test_classifier_api.py` | `POST /api/classify` 契约与校验、**聊天路由不得引用分类器**（源码级守卫） |
+| `test_llm_local.py` | 本地客户端（一次性调用、错误映射、非思考过滤、空白回答判定、**可选覆盖项**） |
 | `test_llm_stream.py` | 本地客户端（流式帧解析、真流式验证、跨帧思考过滤、断流判定） |
 | `test_reasoning_filter.py` | 思考内容过滤（含**穷举所有切片长度**验证不泄漏） |
 | `test_chat_api.py` | `POST /api/chat` |
 | `test_chat_stream.py` | `POST /api/chat/stream`（事件顺序 / 取消 / 错误 / 思考过滤 / 入参校验） |
 | `test_chat_persistence.py` | 落库行为：10 轮、重启后可读、取消与失败零写入、**空白回答零写入**、无重复消息 |
 
-> 四个关键用例：
+> 几个关键用例：
 > `test_first_text_delta_arrives_long_before_the_upstream_finishes` 证明"增量是真流式
 > 而不是攒完再吐"；`test_streaming_matches_batch_for_every_chunk_size` 穷举每一种切片长度，
 > 证明 `<think>` 被切在相邻两段之间时也不会泄漏；
 > `test_append_turn_rolls_back_completely_when_the_answer_cannot_be_stored`
 > 用触发器故意让第二条消息写失败，证明不会留下半截记录；
 > `test_chat_guard_rejects_a_blank_reply_that_slips_past_the_client`
-> 证明即使调用方忘了判空，数据层也不会把空白存进库。
+> 证明即使调用方忘了判空，数据层也不会把空白存进库；
+> `test_every_pattern_alone_hits_its_own_rule` 把词表里每个关键词单独跑一遍，
+> 专抓"规则顺序写反"（真的抓到过：`你是谁` 被事实问答的 `谁` 抢走）；
+> `test_chat_route_does_not_reference_the_classifier` 直接读源码断言聊天接口
+> 没有引用分类器，守住 V0.5「分类不改变回答策略」。
 
 ## 环境变量
 
@@ -602,14 +697,19 @@ V0.4 已实现：SQLite 数据层（`students` / `sessions` / `messages`，带�
 前端不创建 / 不恢复，启动时全库清理）。应用版本号从本版起统一为 **0.4.0**
 （唯一来源是 `backend/app/__init__.py` 的 `__version__`）。
 
-**尚未实现**（禁止提前实现）：问题分类、Teaching Engine（策略 / 提示等级 / 教学状态）、
+V0.5 已实现：问题分类器（`QuestionClassifier` 接口、规则优先、模型严格结构化输出、
+枚举校验、可追踪的安全兜底）、`POST /api/classify`（只读诊断）、50 条固定分类测试集。
+应用版本号统一为 **0.5.0**（唯一来源是 `backend/app/__init__.py` 的 `__version__`）。
+**分类结果在本版本不改变回答策略**，聊天链路未做任何改动。
+
+**尚未实现**（禁止提前实现）：按分类结果决定回答方式（策略 / Hint Level / 教学状态）、
 知识点统计、错题表、长期 Learning Profile、家长后台、图片输入、云端 fallback、Guard、
 登录、Dashboard、角色皮肤、动画商城。
 
 ## 版本路线
 
 ```text
-V0.1 骨架 → V0.2 → V0.3 → V0.4 → V0.5
+V0.1 骨架 → V0.2 → V0.3 → V0.4 → V0.5 ← 当前
 → V0.6.1 ~ V0.6.8 → V0.7 → V0.8 → V0.9 → V1.0
 ```
 

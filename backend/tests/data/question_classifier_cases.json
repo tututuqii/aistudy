@@ -1,0 +1,67 @@
+{
+  "version": 1,
+  "note": "V0.5 固定分类测试集。expect_model=true 表示该样例规则判不出来（故意留的模糊输入），需要模型路径；其余样例要求规则路径直接命中。",
+  "cases": [
+    {"id": "A1", "question": "apple 是什么意思", "subject": "english", "question_type": "translation", "difficulty": "unknown", "note": "验收样例 1"},
+    {"id": "A2", "question": "长方形面积公式是什么", "subject": "math", "question_type": "fact", "difficulty": "unknown", "note": "验收样例 2"},
+    {"id": "A3", "question": "这道方程怎么做：3x + 5 = 20", "subject": "math", "question_type": "problem_solving", "difficulty": "unknown", "note": "验收样例 3"},
+    {"id": "A4", "question": "帮我修改这篇作文", "subject": "chinese", "question_type": "writing_review", "difficulty": "unknown", "note": "验收样例 4"},
+    {"id": "A5", "question": "给我出五道分数题", "subject": "math", "question_type": "practice", "difficulty": "unknown", "note": "验收样例 5"},
+
+    {"id": "M1", "question": "圆的周长公式是什么", "subject": "math", "question_type": "fact", "difficulty": "unknown", "note": "公式类事实问答"},
+    {"id": "M2", "question": "勾股定理是什么", "subject": "math", "question_type": "fact", "difficulty": "unknown"},
+    {"id": "M3", "question": "为什么三角形的内角和是180度", "subject": "math", "question_type": "concept", "difficulty": "unknown"},
+    {"id": "M4", "question": "帮我算一下 125 × 8 等于多少", "subject": "math", "question_type": "problem_solving", "difficulty": "unknown", "note": "含算式符号"},
+    {"id": "M5", "question": "什么是分数", "subject": "math", "question_type": "fact", "difficulty": "unknown"},
+    {"id": "M6", "question": "小数除法怎么做", "subject": "math", "question_type": "problem_solving", "difficulty": "unknown"},
+    {"id": "M7", "question": "给我出十道应用题", "subject": "math", "question_type": "practice", "difficulty": "unknown"},
+
+    {"id": "C1", "question": "古诗《静夜思》的作者是谁", "subject": "chinese", "question_type": "fact", "difficulty": "unknown"},
+    {"id": "C2", "question": "比喻和拟人有什么区别", "subject": "chinese", "question_type": "concept", "difficulty": "unknown"},
+    {"id": "C3", "question": "帮我写一篇关于春天的作文", "subject": "chinese", "question_type": "writing", "difficulty": "unknown"},
+    {"id": "C4", "question": "帮我批改一下我的作文", "subject": "chinese", "question_type": "writing_review", "difficulty": "unknown"},
+    {"id": "C5", "question": "修改病句：他大概一定来了", "subject": "chinese", "question_type": "writing_review", "difficulty": "unknown"},
+    {"id": "C6", "question": "这道文言文怎么翻译", "subject": "chinese", "question_type": "translation", "difficulty": "unknown"},
+    {"id": "C7", "question": "《背影》的中心思想是什么", "subject": "chinese", "question_type": "fact", "difficulty": "unknown"},
+
+    {"id": "E1", "question": "过去式和过去分词有什么区别", "subject": "english", "question_type": "concept", "difficulty": "unknown"},
+    {"id": "E2", "question": "how are you 是什么意思", "subject": "english", "question_type": "translation", "difficulty": "unknown"},
+    {"id": "E3", "question": "'beautiful' 怎么读", "subject": "english", "question_type": "translation", "difficulty": "unknown", "note": "只提到外文词，走拉丁字母兜底"},
+    {"id": "E4", "question": "一般过去时是什么意思", "subject": "english", "question_type": "translation", "difficulty": "unknown"},
+
+    {"id": "P1", "question": "欧姆定律的公式是什么", "subject": "physics", "question_type": "fact", "difficulty": "unknown"},
+    {"id": "P2", "question": "电流和电压的关系", "subject": "physics", "question_type": "concept", "difficulty": "unknown"},
+    {"id": "P3", "question": "为什么会有浮力", "subject": "physics", "question_type": "concept", "difficulty": "unknown"},
+    {"id": "P4", "question": "这道浮力题怎么做", "subject": "physics", "question_type": "problem_solving", "difficulty": "unknown"},
+
+    {"id": "H1", "question": "二氧化碳的化学式是什么", "subject": "chemistry", "question_type": "fact", "difficulty": "unknown", "note": "「化学式」应当压过「方程」判成化学"},
+    {"id": "H2", "question": "帮我配平这个化学方程式", "subject": "chemistry", "question_type": "problem_solving", "difficulty": "unknown", "note": "长关键词加权"},
+    {"id": "H3", "question": "酸碱中和反应是什么", "subject": "chemistry", "question_type": "fact", "difficulty": "unknown"},
+
+    {"id": "B1", "question": "什么是光合作用", "subject": "biology", "question_type": "fact", "difficulty": "unknown"},
+    {"id": "B2", "question": "为什么植物要晒太阳", "subject": "biology", "question_type": "concept", "difficulty": "unknown"},
+    {"id": "B3", "question": "基因和染色体有什么区别", "subject": "biology", "question_type": "concept", "difficulty": "unknown"},
+
+    {"id": "S1", "question": "秦始皇统一六国是哪一年", "subject": "history", "question_type": "fact", "difficulty": "unknown"},
+    {"id": "S2", "question": "为什么鸦片战争是中国近代史的开端", "subject": "history", "question_type": "concept", "difficulty": "unknown"},
+
+    {"id": "G1", "question": "法国的首都是哪里", "subject": "geography", "question_type": "fact", "difficulty": "unknown"},
+    {"id": "G2", "question": "为什么会形成季风气候", "subject": "geography", "question_type": "concept", "difficulty": "unknown"},
+    {"id": "G3", "question": "给我出三道地理题", "subject": "geography", "question_type": "practice", "difficulty": "unknown"},
+
+    {"id": "X1", "question": "你好", "subject": "general", "question_type": "chat", "difficulty": "unknown"},
+    {"id": "X2", "question": "帮我复习一下这章的知识点", "subject": "general", "question_type": "review", "difficulty": "unknown"},
+    {"id": "X3", "question": "帮我总结一下考点", "subject": "general", "question_type": "review", "difficulty": "unknown"},
+    {"id": "X4", "question": "这道题我错了，错在哪里", "subject": "general", "question_type": "mistake_analysis", "difficulty": "unknown"},
+    {"id": "X5", "question": "分析一下我的错题", "subject": "general", "question_type": "mistake_analysis", "difficulty": "unknown"},
+    {"id": "X6", "question": "这道作业题不会做", "subject": "general", "question_type": "homework", "difficulty": "unknown"},
+
+    {"id": "D1", "question": "小学五年级的分数应用题怎么做", "subject": "math", "question_type": "problem_solving", "difficulty": "elementary", "note": "显式年级 → 难度"},
+    {"id": "D2", "question": "初三的化学方程式怎么配平", "subject": "chemistry", "question_type": "problem_solving", "difficulty": "junior"},
+    {"id": "D3", "question": "高一物理的动能定理是什么", "subject": "physics", "question_type": "fact", "difficulty": "senior"},
+
+    {"id": "N1", "question": "圆的面积", "subject": "math", "question_type": "fact", "difficulty": "unknown", "expect_model": true, "note": "只要一个名词短语，没问「是什么」——规则判不出意图，交给模型"},
+    {"id": "N2", "question": "3x + 5 = 20", "subject": "math", "question_type": "problem_solving", "difficulty": "unknown", "expect_model": true, "note": "光甩一个方程，规则只能判出科目"},
+    {"id": "N3", "question": "光合作用", "subject": "biology", "question_type": "fact", "difficulty": "unknown", "expect_model": true, "note": "同上：名词短语，意图隐含"}
+  ]
+}

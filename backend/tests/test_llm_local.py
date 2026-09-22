@@ -14,7 +14,7 @@ from typing import Any, Callable
 import httpx
 import pytest
 
-from app.llm.base import LLMReply
+from app.llm.base import LLMChatOptions, LLMReply
 from app.llm.errors import (
     LLMEmptyResponseError,
     LLMInvalidResponseError,
@@ -31,10 +31,15 @@ MODEL = "Qwen3.5-4B-Q4_K_M"
 Handler = Callable[[httpx.Request], httpx.Response]
 
 
-async def chat_once(client: LocalLLMClient, message: str) -> LLMReply:
+async def chat_once(
+    client: LocalLLMClient,
+    message: str,
+    *,
+    options: LLMChatOptions | None = None,
+) -> LLMReply:
     """在同一个事件循环里完成"问一次 + 关掉客户端"。"""
     try:
-        return await client.chat(message)
+        return await client.chat(message, options=options)
     finally:
         await client.aclose()
 
@@ -160,6 +165,102 @@ def test_api_key_is_only_sent_when_configured() -> None:
     client = make_client(responder(completion_json("好"), captured_again))
     asyncio.run(chat_once(client, "hi"))
     assert "Authorization" not in captured_again[0].headers
+
+
+# ------------------------------------------------- 可选覆盖项（V0.5）
+
+
+def test_default_call_keeps_the_original_payload_shape() -> None:
+    """不传 options 时请求体与 V0.2 完全一致（没有 system、没有 response_format）。"""
+    client = make_client(responder(completion_json("好")))
+
+    body = client.build_payload("你好")
+
+    assert body["messages"] == [{"role": "user", "content": "你好"}]
+    assert "response_format" not in body
+    assert body["temperature"] == 0.2
+    assert body["max_tokens"] == 64
+
+
+def test_options_prepend_a_system_message() -> None:
+    client = make_client(responder(completion_json("好")))
+
+    body = client.build_payload(
+        "圆的面积", options=LLMChatOptions(system_prompt="你是分类器")
+    )
+
+    assert body["messages"] == [
+        {"role": "system", "content": "你是分类器"},
+        {"role": "user", "content": "圆的面积"},
+    ]
+
+
+def test_blank_system_prompt_is_ignored() -> None:
+    """空白系统指令等同于不加，避免上游收到一条空 content 的 system 消息。"""
+    client = make_client(responder(completion_json("好")))
+
+    body = client.build_payload("你好", options=LLMChatOptions(system_prompt="   "))
+
+    assert body["messages"] == [{"role": "user", "content": "你好"}]
+
+
+def test_options_can_request_strict_json_output() -> None:
+    captured: list[httpx.Request] = []
+    client = make_client(responder(completion_json('{"subject": "math"}'), captured))
+
+    asyncio.run(
+        chat_once(
+            client, "圆的面积", options=LLMChatOptions(request_json=True)
+        )
+    )
+
+    body = json.loads(captured[0].content)
+    assert body["response_format"] == {"type": "json_object"}
+
+
+def test_options_override_temperature_and_max_tokens() -> None:
+    client = make_client(responder(completion_json("好")))
+
+    body = client.build_payload(
+        "圆的面积", options=LLMChatOptions(temperature=0.0, max_tokens=192)
+    )
+
+    assert body["temperature"] == 0.0
+    assert body["max_tokens"] == 192
+
+
+def test_options_do_not_touch_the_non_thinking_switches() -> None:
+    """分类调用同样必须关掉思考内容——两道保险缺一不可。"""
+    client = make_client(responder(completion_json("好")))
+
+    body = client.build_payload(
+        "圆的面积",
+        options=LLMChatOptions(system_prompt="你是分类器", request_json=True),
+    )
+
+    assert body["chat_template_kwargs"] == {"enable_thinking": False}
+    assert body["reasoning_effort"] == "none"
+
+
+def test_stream_payload_is_unaffected_by_options() -> None:
+    """流式路径不接 options，请求体里不该出现 response_format。"""
+    client = make_client(responder(completion_json("好")))
+
+    body = client.build_payload("你好", stream=True)
+
+    assert body["stream"] is True
+    assert "response_format" not in body
+    assert body["messages"] == [{"role": "user", "content": "你好"}]
+
+
+def test_chat_once_with_options_returns_the_reply() -> None:
+    client = make_client(responder(completion_json("好")))
+
+    reply = asyncio.run(
+        chat_once(client, "圆的面积", options=LLMChatOptions(request_json=True))
+    )
+
+    assert reply.reply == "好"
 
 
 # ------------------------------------------------- 思考内容必须被丢弃

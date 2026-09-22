@@ -40,7 +40,7 @@ from typing import Any
 import httpx
 
 from app.core.logging import get_logger
-from app.llm.base import LLMClient, LLMReply, LLMStreamDelta
+from app.llm.base import LLMChatOptions, LLMClient, LLMReply, LLMStreamDelta
 from app.llm.errors import (
     LLMEmptyResponseError,
     LLMInvalidResponseError,
@@ -116,22 +116,51 @@ class LocalLLMClient(LLMClient):
         """对外暴露的模型名（配置值），不含本机文件路径。"""
         return self._model
 
-    def build_payload(self, message: str, *, stream: bool = False) -> dict[str, Any]:
+    def build_payload(
+        self,
+        message: str,
+        *,
+        stream: bool = False,
+        options: LLMChatOptions | None = None,
+    ) -> dict[str, Any]:
         """构造请求体。
 
         - 只带用户这一轮消息：会话历史（Session）属于后续版本；
+          `options.system_prompt` 非空时在**前面**补一条 system 消息；
         - `stream=False` 走一次性返回，`stream=True` 供 SSE 路由使用；
+        - `options.request_json=True` 时要求上游强制输出 JSON 对象
+          （llama-server 用语法约束实现，实测 b11100 可用）；
         - 双保险关闭思考，见模块文档。
         """
-        return {
+        messages: list[dict[str, str]] = []
+        system_prompt = options.system_prompt.strip() if options else ""
+        if system_prompt:
+            messages.append({"role": "system", "content": system_prompt})
+        messages.append({"role": "user", "content": message})
+
+        temperature = (
+            options.temperature
+            if options is not None and options.temperature is not None
+            else self._temperature
+        )
+        max_tokens = (
+            options.max_tokens
+            if options is not None and options.max_tokens is not None
+            else self._max_tokens
+        )
+
+        payload: dict[str, Any] = {
             "model": self._model,
-            "messages": [{"role": "user", "content": message}],
-            "max_tokens": self._max_tokens,
-            "temperature": self._temperature,
+            "messages": messages,
+            "max_tokens": max_tokens,
+            "temperature": temperature,
             "stream": stream,
             "chat_template_kwargs": {"enable_thinking": False},
             "reasoning_effort": "none",
         }
+        if options is not None and options.request_json:
+            payload["response_format"] = {"type": "json_object"}
+        return payload
 
     def _headers(self) -> dict[str, str]:
         headers = {
@@ -142,8 +171,10 @@ class LocalLLMClient(LLMClient):
             headers["Authorization"] = f"Bearer {self._api_key}"
         return headers
 
-    async def chat(self, message: str) -> LLMReply:
-        payload = self.build_payload(message)
+    async def chat(
+        self, message: str, *, options: LLMChatOptions | None = None
+    ) -> LLMReply:
+        payload = self.build_payload(message, options=options)
 
         try:
             response = await self._client.post(

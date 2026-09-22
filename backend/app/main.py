@@ -15,6 +15,7 @@ uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
 - `http://127.0.0.1:8000/api/sessions` 开始 / 结束学习、读取记录（V0.4）
 - `http://127.0.0.1:8000/api/chat` 向本地 Qwen 提问（一次性返回）
 - `http://127.0.0.1:8000/api/chat/stream` 同上，SSE 流式返回
+- `http://127.0.0.1:8000/api/classify` 问题分类（V0.5，只读，不影响回答方式）
 - `http://127.0.0.1:8000/docs` 接口文档
 
 数据库（SQLite）在进程启动时自动建表 / 升级，位置由 `DATABASE_PATH` 决定；
@@ -29,7 +30,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api import chat, health, sessions
+from app.api import chat, classify, health, sessions
 from app.core.config import Settings, get_settings
 from app.core.errors import register_exception_handlers
 from app.core.frontend import enable_unified_not_found, mount_frontend
@@ -105,7 +106,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         title=settings.app_name,
         version=settings.app_version,
         description=(
-            "AI 学习助手后端服务（V0.4：SQLite 会话记录 + 流式聊天，非思考模式）。"
+            "AI 学习助手后端服务（V0.5：问题分类器 + SQLite 会话记录 + 流式聊天，"
+            "非思考模式）。分类结果本版本不影响回答方式。"
         ),
         docs_url="/docs",
         redoc_url=None,
@@ -130,6 +132,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(health.router, prefix=API_PREFIX)
     application.include_router(sessions.router, prefix=API_PREFIX)
     application.include_router(chat.router, prefix=API_PREFIX)
+    application.include_router(classify.router, prefix=API_PREFIX)
     _serve_frontend(application, settings)
 
     logger.info("应用已创建：%s v%s", settings.app_name, settings.app_version)

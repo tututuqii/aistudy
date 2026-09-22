@@ -1,7 +1,9 @@
 # AI 学习伴侣 —— 项目长期记忆
 
 **用户**：途七（Git 已自行配置好 user.name / user.email）
-**仓库根**：`D:\AIstudy\project`　**当前版本**：V0.3（已实现+验证，未提交；V0.2 已提交为 `717b7a8` + tag `v0.2.0`）
+**仓库根**：`D:\AIstudy\project`　**当前版本**：V0.5（已实现+验证，待提交）
+**已提交**：`0ac87db`→`717b7a8`(tag v0.2.0)→`c486174`(tag v0.3.0)→`a533529`(tag v0.4.0)
+**版本号唯一来源**：`backend/app/__init__.py` 的 `__version__`（config.py 引用它；升版只改这一处）
 **提示词**：`D:\prompts\deepseek-v4.1-flash\`（`00_GLOBAL.md` 是总纲，V0.1~V1.0 逐版本）
 
 ## 铁律（来自 00_GLOBAL.md）
@@ -33,6 +35,17 @@
   的 `--headless --screenshot --virtual-time-budget=N --proxy-server="direct://" --user-data-dir=<独立目录>`；
   先 `taskkill /F /IM msedge.exe /T`。`--dump-dom` 在 Edge 100 上不出内容。
 - 删除大批文件会触发 safe-delete 钩子：优先 `os.rename`，最后才显式 `dangerouslyDisableSandbox` 删残留。
+- **pytest 汇总行会被 safe-delete 钩子挤掉**，`tail` 看不到、退出码有时也被带成 1 →
+  要准确结果加 `--junit-xml=<文件>` 再解析 XML（`tests`/`failures`/`errors` 属性），
+  或用 `pytest --collect-only -q` 逐文件条数求和。
+- **★ 同一个文件不要在同一轮并发发多个 Edit**：多个 Edit 并行会互相覆盖写入，
+  只有最后一个生效（本次真的丢过 `main.py` 的路由注册，表现为接口 404）。
+  改同一文件必须**一次一个**，或在一次 Edit 里覆盖足够大的 old_string。
+
+## 三层验证脚本（放 %TEMP%，不入库）
+- `e2e_v04.py` / `e2e_v05.py`：真 llama-server 端到端（自起后端进程 + 独立 DB + 独立端口）。
+- `browser_verify_v04.py`：CDP + Edge 真机浏览器（含手机 390×844）；脚本与版本号无关，
+  V0.5 未改前端，直接复用做回归。
 
 ## 已建立的代码约定
 - 错误统一 `{"error": {code, message, details, request_id}}`，`request_id` 同步写响应头 `X-Request-ID`。
@@ -43,3 +56,11 @@
 - 前端：`fetch + ReadableStream` 手解 SSE（不能用 EventSource），`AbortController` 做停止生成；
   `markdown.js` 零依赖渲染，**先转义 HTML 再上结构**，链接走白名单。
 - 前端由后端同源托管（`SERVE_FRONTEND=true`），mount 必须在所有路由注册之后。
+- **分类器（V0.5）**：类别只有一份（`app/classifier/taxonomy.py`）；结果只能经
+  `models.build_classification()` 构造（校验枚举 + 推导 `needs_guidance`）；
+  顺序 规则`match()` → 模型结构化输出 → `safe_fallback()`；失败一律降级不抛
+  （例外：空问题、`CancelledError`）。**分类不改变回答策略**，`api/chat.py`
+  不得引用分类器（有源码级测试）。模型结构化输出走 `llm.base.LLMChatOptions`
+  （`request_json` → llama-server 支持 `response_format=json_object`，实测可用）。
+- **0 条不保存（V0.4）**：`append_turn` 拒空白正文；流式按 `strip()` 后判空；
+  前端「开始学习」推迟到首条消息才建记录；启动时 `purge_empty_sessions()`。

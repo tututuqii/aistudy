@@ -51,9 +51,12 @@ backend/app/core/            config / logging / errors / sse / frontend / middle
 backend/app/db/              SQLite 层：schema（DDL + 迁移）/ database（连接 + 迁移执行）/
                              repository（唯一的 SQL）/ service（Session 领域规则）/
                              errors / deps（依赖注入）/ __main__（python -m app.db）
+backend/app/classifier/     问题分类器（V0.5）：taxonomy（唯一词表）/ models（结果契约 +
+                             校验构造）/ base（接口）/ rules（规则优先）/ model（严格结构化
+                             输出）/ fallback（安全兜底）/ errors / service（组合装配）
 backend/app/llm/             模型调用层：base（接口）/ local（本地实现）/
                              reasoning（思考内容过滤）/ errors / provider
-backend/app/api/             路由层，按业务域拆分模块（health / sessions / chat）
+backend/app/api/             路由层，按业务域拆分模块（health / sessions / chat / classify）
 backend/tests/               自动测试
 frontend/                    静态页面（无构建步骤，可独立启动，也可由后端托管）
 frontend/markdown.js         最小 Markdown 渲染器（零依赖，含 XSS 防护）
@@ -129,6 +132,34 @@ prompts/                     各版本开发提示词，只读参考
 - 流结束时若**既没有 `finish_reason` 也没有 `[DONE]`**，一律判定为上游中断，
   抛 `LLMUpstreamCancelledError`，绝不把半截回答当完整回答。
 
+### 问题分类器（V0.5）的约定
+
+- **类别只有一份**：`app/classifier/taxonomy.py`。提示词、枚举校验、规则表、
+  测试集全部从它取值。加类别只改这一处，并跑
+  `test_prompt_mentions_every_*`（提示词是拼出来的，不是手抄的）。
+- **构造只有一条路**：任何分类结果都走 `models.build_classification()`。
+  它校验枚举、推导 `needs_guidance`。`needs_guidance` 是策略字段，
+  **不接受模型或调用方各自解释**——模型给的值不一致时只记 `notes`，不采信。
+- **规则优先**：明确样例必须由 `rules.RuleBasedClassifier` 解决，不花模型推理。
+  改 `QUESTION_TYPE_RULES` 前先想清楚顺序（`translation`/`chat` 必须在 `fact`
+  前面、`problem_solving` 必须在 `homework` 前面）；改完跑
+  `test_every_pattern_alone_hits_its_own_rule`，它会把每个关键词单独跑一遍。
+- **科目关键词按长度加权**：长关键词更specific（`化学方程式` 要压过 `方程`）。
+  不要往 `SUBJECT_KEYWORDS` 里加单字（`力` / `圆` / `功` / `题`），
+  白名单在 `SINGLE_CHAR_KEYWORD_ALLOWLIST`，有测试守着它不被扩大。
+- **失败必须降级、不许抛**：模型路径的任何失败（服务没起来 / 超时 / 非 JSON /
+  自造类别）都转成 `fallback.safe_fallback()`，并把原因写进 `fallback_reason`。
+  唯一例外是空问题（`EmptyQuestionError`）与 `asyncio.CancelledError`（必须原样上抛）。
+- **V0.5 的硬边界：分类不改变回答策略**。`app/api/chat.py` 不得引用分类器，
+  不得把分类结果注入提示词。有源码级测试守着（`test_chat_route_does_not_reference_the_classifier`）。
+  要打破它，必须等对应版本明确要求。
+- **固定测试集**在 `tests/data/question_classifier_cases.json`（≥30 条，变更规则后
+  必须重跑并确认符合率 ≥85%）。`expect_model=true` 是故意留给模型路径的模糊样例，
+  统计时单独口径处理（`tests/classifier_cases.py`）。
+- 分类调用需要结构化输出时，**只能**通过 `llm.base.LLMChatOptions` 表达
+  （`system_prompt` / `request_json` / `temperature` / `max_tokens`），
+  禁止在分类器里自己发 HTTP。
+
 ## 常用命令
 
 本机已系统级安装 Python 3.13.15（`C:\Program Files\Python313`）与 Git 2.55.0.5，
@@ -158,6 +189,12 @@ curl -X POST http://127.0.0.1:8000/api/sessions -H "Content-Type: application/js
 curl -X POST http://127.0.0.1:8000/api/chat -H "Content-Type: application/json" -d "{\"message\":\"1+1=?\",\"session_id\":\"ses-...\"}"
 curl http://127.0.0.1:8000/api/sessions/ses-.../messages
 curl -X POST http://127.0.0.1:8000/api/sessions/ses-.../end
+
+:: 问题分类（V0.5，只读，不影响回答方式）
+curl -X POST http://127.0.0.1:8000/api/classify -H "Content-Type: application/json" -d "{\"message\":\"apple 是什么意思\"}"
+
+:: 规则分类器的固定测试集（打印每条错误案例 + 符合率）
+cd backend && ..\.venv\Scripts\python.exe -m pytest tests/test_classifier_rules.py -s
 
 :: 不启动服务就建库 / 检查库（幂等）
 cd backend && ..\.venv\Scripts\python.exe -m app.db

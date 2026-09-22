@@ -11,7 +11,7 @@ from app.core.config import DEFAULT_VERSION, Settings, get_settings
 def test_defaults_are_usable_without_env() -> None:
     settings = Settings(_env_file=None)  # type: ignore[call-arg]
 
-    assert settings.app_version == "0.4.0"
+    assert settings.app_version == PACKAGE_VERSION
     assert settings.app_host == "127.0.0.1"
     assert settings.app_port == 8000
     assert settings.log_level == "INFO"

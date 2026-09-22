@@ -12,6 +12,31 @@ from dataclasses import dataclass
 
 
 @dataclass(frozen=True)
+class LLMChatOptions:
+    """单次调用的可选覆盖项。
+
+    V0.5 起引入：问题分类器需要「一条系统指令 + 强制 JSON 输出 + 更低的温度」，
+    但它**只能**通过这些选项表达诉求，不得绕过 `LLMClient` 自己去发 HTTP。
+
+    字段全部可选，默认值表示"用客户端的默认配置"，因此既有调用方
+    （`chat(message)`）的行为完全不变。
+    """
+
+    #: 系统指令。为空表示不加 system 消息（与 V0.2 起的单条 user 消息一致）。
+    system_prompt: str = ""
+
+    #: 是否要求上游**强制**输出 JSON 对象（llama-server 走语法约束）。
+    #: 仍然不能相信上游一定给对内容——落地的校验在调用方。
+    request_json: bool = False
+
+    #: 覆盖温度；`None` 表示沿用配置值。
+    temperature: float | None = None
+
+    #: 覆盖单次生成长度上限；`None` 表示沿用配置值。分类这类任务只需要几十个 token。
+    max_tokens: int | None = None
+
+
+@dataclass(frozen=True)
 class LLMReply:
     """一次问答的最终结果。
 
@@ -54,11 +79,14 @@ class LLMClient(ABC):
     model_name: str = ""
 
     @abstractmethod
-    async def chat(self, message: str) -> LLMReply:
+    async def chat(
+        self, message: str, *, options: LLMChatOptions | None = None
+    ) -> LLMReply:
         """发送单轮用户消息，返回最终回答。
 
         实现必须：
-        - 只发用户这一轮的消息（会话历史属于后续版本）；
+        - 只发用户这一轮的消息（会话历史属于后续版本），
+          `options.system_prompt` 非空时额外附一条系统指令；
         - 明确关闭思考模式；
         - 把连接失败、超时、非 2xx、非法响应、空回答等转成 `app.llm.errors`
           里的结构化异常，禁止吞掉异常。
