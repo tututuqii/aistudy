@@ -12,22 +12,30 @@ uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
 
 - `http://127.0.0.1:8000/` 直接打开前端聊天页面（同源托管，推荐）
 - `http://127.0.0.1:8000/api/health` 健康检查
+- `http://127.0.0.1:8000/api/sessions` 开始 / 结束学习、读取记录（V0.4）
 - `http://127.0.0.1:8000/api/chat` 向本地 Qwen 提问（一次性返回）
 - `http://127.0.0.1:8000/api/chat/stream` 同上，SSE 流式返回
 - `http://127.0.0.1:8000/docs` 接口文档
+
+数据库（SQLite）在进程启动时自动建表 / 升级，位置由 `DATABASE_PATH` 决定；
+想不启动服务就检查数据库，执行 `python -m app.db`。
 """
 
 from __future__ import annotations
 
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api import chat, health
+from app.api import chat, health, sessions
 from app.core.config import Settings, get_settings
 from app.core.errors import register_exception_handlers
 from app.core.frontend import enable_unified_not_found, mount_frontend
 from app.core.logging import configure_logging, get_logger
 from app.core.middleware import RequestContextMiddleware
+from app.db.repository import Repository
 
 logger = get_logger(__name__)
 
@@ -69,13 +77,43 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or get_settings()
     configure_logging(settings)
 
+    @asynccontextmanager
+    async def lifespan(application: FastAPI) -> AsyncIterator[None]:
+        """启动时把数据库准备好（建表 / 迁移），并清掉没有内容的空 Session。
+
+        数据库路径在这里才真正落到磁盘——`create_app()` 本身不碰文件，
+        所以导入模块、跑纯单元测试都不会产生副作用。
+        """
+        repository = Repository(settings.database_file)
+        repository.ensure_ready()
+        application.state.repository = repository
+        logger.info(
+            "数据库就绪：%s（schema v%d）",
+            repository.database.path,
+            repository.database.schema_version(),
+        )
+
+        # 「0 条记录 = 不存在」：一条消息都没有的 Session 没有任何内容可恢复，
+        # 启动时全库清一次。运行期间短暂出现的空 Session（例如刚创建就遇上模型
+        # 不可用、或被取消）会在下次启动时消失，不会越攒越多。
+        purged = repository.purge_empty_sessions()
+        if purged:
+            logger.info("已清理 %d 个没有消息的空 Session", purged)
+        yield
+
     application = FastAPI(
         title=settings.app_name,
         version=settings.app_version,
-        description="AI 学习助手后端服务（V0.3：流式聊天，非思考模式）。",
+        description=(
+            "AI 学习助手后端服务（V0.4：SQLite 会话记录 + 流式聊天，非思考模式）。"
+        ),
         docs_url="/docs",
         redoc_url=None,
+        lifespan=lifespan,
     )
+
+    # 依赖注入里要拿"当前应用实际生效的配置"，而不是全局 get_settings()
+    application.state.settings = settings
 
     application.add_middleware(RequestContextMiddleware)
     application.add_middleware(
@@ -90,12 +128,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     register_exception_handlers(application)
 
     application.include_router(health.router, prefix=API_PREFIX)
+    application.include_router(sessions.router, prefix=API_PREFIX)
     application.include_router(chat.router, prefix=API_PREFIX)
     _serve_frontend(application, settings)
 
-    logger.info(
-        "应用已创建：%s v%s", settings.app_name, settings.app_version
-    )
+    logger.info("应用已创建：%s v%s", settings.app_name, settings.app_version)
     return application
 
 

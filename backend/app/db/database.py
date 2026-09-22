@@ -1,0 +1,173 @@
+"""SQLite 连接与迁移执行。
+
+设计要点
+--------
+
+1. **一次操作一条连接，用完即关**。SQLite 打开本地文件的成本是微秒级，
+   用「短连接」换掉连接池与跨线程共享带来的复杂度；WAL 模式下并发读也不会
+   互相阻塞。因此本模块**没有**需要显式关闭的常驻连接。
+
+2. **迁移幂等**。`ensure_ready()` 可以在 lifespan 和依赖注入里被重复调用，
+   内部用一把锁 + 标志位保证只真正执行一次。
+
+3. **数据库文件路径由 `Settings.database_file` 决定**（相对路径按 `backend/`
+   解析），本模块不读取环境变量，也不做任何业务判断。
+
+4. 线程安全说明：短连接 + WAL + `busy_timeout` 的组合允许 `asyncio.to_thread`
+   把同步的 sqlite3 调用挪到线程池里执行，不会互相踩。
+"""
+
+from __future__ import annotations
+
+import sqlite3
+import threading
+from collections.abc import Iterator
+from contextlib import contextmanager
+from pathlib import Path
+
+from app.core.logging import get_logger
+from app.db.errors import StorageError
+from app.db.schema import MIGRATIONS, SCHEMA_VERSION, TABLES
+
+logger = get_logger(__name__)
+
+#: 拿不到写锁时的等待时间（秒）。本地单用户场景几乎不会触发。
+BUSY_TIMEOUT_SECONDS = 5.0
+
+
+def _read_user_version(connection: sqlite3.Connection) -> int:
+    row = connection.execute("PRAGMA user_version").fetchone()
+    return int(row[0]) if row else 0
+
+
+class Database:
+    """一个 SQLite 文件的连接工厂与迁移执行器。"""
+
+    def __init__(self, path: str | Path) -> None:
+        self._path = Path(path).expanduser()
+        self._lock = threading.Lock()
+        self._initialized = False
+
+    @property
+    def path(self) -> Path:
+        """数据库文件的绝对（或配置原始）路径。"""
+        return self._path
+
+    # ------------------------------------------------------------ 连接
+
+    @contextmanager
+    def connect(self) -> Iterator[sqlite3.Connection]:
+        """打开一条连接；退出时一定关闭。
+
+        - 打开失败（目录不存在、文件被占用、无权限）统一抛 `StorageError`，
+          异常信息里带上路径，便于排查；
+        - 每条连接都会打开外键约束——SQLite 默认是关的，不开的话
+          `ON DELETE CASCADE` 只是个装饰。
+        """
+        try:
+            self._path.parent.mkdir(parents=True, exist_ok=True)
+            connection = sqlite3.connect(self._path, timeout=BUSY_TIMEOUT_SECONDS)
+        except (OSError, sqlite3.Error) as exc:
+            raise StorageError(
+                f"无法打开数据库 {self._path}",
+                details={"path": str(self._path), "reason": type(exc).__name__},
+            ) from exc
+
+        try:
+            connection.row_factory = sqlite3.Row
+            connection.execute("PRAGMA foreign_keys = ON")
+            connection.execute("PRAGMA journal_mode = WAL")
+            connection.execute("PRAGMA synchronous = NORMAL")
+            yield connection
+        except sqlite3.Error as exc:
+            raise StorageError(
+                f"数据库操作失败：{exc}",
+                details={"path": str(self._path), "reason": type(exc).__name__},
+            ) from exc
+        finally:
+            connection.close()
+
+    # ------------------------------------------------------------ 迁移
+
+    def ensure_ready(self) -> None:
+        """建立/升级表结构。幂等，可重复调用。"""
+        if self._initialized:
+            return
+        with self._lock:
+            if self._initialized:  # 双重检查：并发请求下只做一次
+                return
+            self._migrate()
+            self._initialized = True
+
+    def _migrate(self) -> None:
+        with self.connect() as connection:
+            current = _read_user_version(connection)
+            if current > SCHEMA_VERSION:
+                raise StorageError(
+                    f"数据库版本 v{current} 高于本程序支持的 v{SCHEMA_VERSION}，"
+                    "请升级程序，或改用备份的数据库文件",
+                    details={"path": str(self._path), "user_version": current},
+                )
+
+            applied: list[int] = []
+            for version, statements in MIGRATIONS:
+                if version <= current:
+                    continue
+                if not isinstance(version, int):  # pragma: no cover - 防御性
+                    raise StorageError("迁移版本号必须是整数")
+                for statement in statements:
+                    connection.execute(statement)
+                # PRAGMA 不接受参数占位符，只能内联；version 来自本模块常量，
+                # 且上面已校验为 int，不存在注入面。
+                connection.execute(f"PRAGMA user_version = {version:d}")
+                applied.append(version)
+
+        if applied:
+            logger.info(
+                "数据库迁移完成：%s → schema v%d（本次应用 %s）",
+                self._path,
+                SCHEMA_VERSION,
+                applied,
+            )
+        else:
+            logger.debug("数据库已是最新：%s（schema v%d）", self._path, current)
+
+    # ------------------------------------------------------------ 自检
+
+    def schema_version(self) -> int:
+        """读取数据库里实际记录的版本号（不触发迁移）。"""
+        with self.connect() as connection:
+            return _read_user_version(connection)
+
+    def table_names(self) -> list[str]:
+        """列出数据库里已存在的业务表，按 schema 定义顺序返回。"""
+        with self.connect() as connection:
+            rows = connection.execute(
+                "SELECT name FROM sqlite_master WHERE type = 'table'"
+            ).fetchall()
+        existing = {row[0] for row in rows}
+        return [name for name in TABLES if name in existing]
+
+    def describe(self) -> dict[str, object]:
+        """给 `python -m app.db` 与现场排查用的概要信息。"""
+        with self.connect() as connection:
+            rows = connection.execute(
+                "SELECT name FROM sqlite_master WHERE type = 'table'"
+            ).fetchall()
+            existing = {row[0] for row in rows}
+            counts: dict[str, int] = {}
+            for name in TABLES:
+                if name not in existing:
+                    continue
+                # 表名来自 schema.TABLES 常量，不是外部输入
+                row = connection.execute(f"SELECT COUNT(*) FROM {name}").fetchone()
+                counts[name] = int(row[0]) if row else 0
+            version = _read_user_version(connection)
+
+        return {
+            "path": str(self._path),
+            "exists": self._path.is_file(),
+            "schema_version": version,
+            "expected_schema_version": SCHEMA_VERSION,
+            "tables": counts,
+        }

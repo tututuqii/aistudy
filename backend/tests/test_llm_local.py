@@ -248,6 +248,42 @@ def test_empty_content_raises_empty_response() -> None:
     assert excinfo.value.details["reason"] == "空内容"
 
 
+@pytest.mark.parametrize("content", ["   ", "\n", "\t\t", "\n\n\n", " \t\n "])
+def test_whitespace_only_content_raises_empty_response(content: str) -> None:
+    """只回了空白 / 换行同样不算回答（V0.4：0 条内容不保存）。
+
+    内容在 `strip_reasoning()` 里就会被 strip 成空串，所以这里走到的是同一条
+    「空回答」分支；这条用例守的是「空白内容不会被当成有效回答返回」——
+    一旦成立，它就既不会显示给学生，也不会被写进学习记录。
+    """
+    client = make_client(responder(completion_json(content)))
+
+    with pytest.raises(LLMEmptyResponseError) as excinfo:
+        asyncio.run(chat_once(client, "q"))
+
+    assert excinfo.value.code == "llm_empty_response"
+    assert excinfo.value.status_code == 502
+    assert excinfo.value.details["reason"] == "空内容"
+
+
+def test_padding_around_real_content_is_trimmed_by_the_client() -> None:
+    """正文首尾的空白会被去掉，中间的内容一个字都不能动。"""
+    client = make_client(responder(completion_json("  答案  ")))
+
+    assert asyncio.run(chat_once(client, "q")).reply == "答案"
+
+
+def test_think_block_with_blank_padding_is_still_an_empty_answer() -> None:
+    """思考块之外只剩空白 → 依然是空回答，不会被当成有效回答传出去。"""
+    client = make_client(responder(completion_json("  \n<think>只想了一半</think>\n  ")))
+
+    with pytest.raises(LLMEmptyResponseError) as excinfo:
+        asyncio.run(chat_once(client, "q"))
+
+    assert excinfo.value.code == "llm_empty_response"
+    assert excinfo.value.details["reason"] == "内容全部是思考块"
+
+
 def test_connect_error_raises_unavailable() -> None:
     client = make_client(raiser(lambda req: httpx.ConnectError("连接被拒绝", request=req)))
 

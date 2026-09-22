@@ -1,8 +1,10 @@
 # AI 学习助手
 
-面向小学五年级至高中阶段学生的学习工具与学习教练。当前版本 **V0.3**：
-在 V0.2 的单次问答之上加了 **SSE 流式输出**和**手机优先的聊天界面**
-（逐字实时显示、可停止生成、基础 Markdown）。**仍不建业务数据库表，不含会话历史与教学策略。**
+面向小学五年级至高中阶段学生的学习工具与学习教练。当前版本 **V0.4（0.4.0）**：
+在 V0.3 的流式聊天之上加了 **SQLite 学习记录**——可以「开始学习」（选科目）、
+「结束本次学习」，每一轮问答都会落库，关掉页面 / 重启后端后重新打开还能看到记录；
+**没有任何内容的一轮不会保存，空记录也不会留在库里**。
+**仍不实现教学策略、知识点统计、错题表与长期画像。**
 
 ## 目录结构
 
@@ -24,6 +26,14 @@ project/
 │   │   │   ├── sse.py        SSE 事件编码（meta / delta / done / error）
 │   │   │   ├── frontend.py   前端静态挂载（不接管 /api 前缀）
 │   │   │   └── middleware.py request_id / 访问日志中间件
+│   │   ├── db/               SQLite 层（V0.4）
+│   │   │   ├── schema.py     表结构 DDL + 迁移清单（唯一写 CREATE TABLE 的地方）
+│   │   │   ├── database.py   连接工厂与迁移执行（短连接 / WAL / 幂等）
+│   │   │   ├── repository.py 数据访问层（唯一写 SQL 的地方）
+│   │   │   ├── service.py    Session 领域规则（存在 / 归属 / 状态）
+│   │   │   ├── errors.py     结构化异常（session_not_found / finished / forbidden …）
+│   │   │   ├── deps.py       依赖注入（学生标识、Repository 装配）
+│   │   │   └── __main__.py   `python -m app.db`：初始化并打印数据库概要
 │   │   ├── llm/              模型调用层（可替换接口 + 本地实现）
 │   │   │   ├── base.py       LLMClient 接口、LLMReply、LLMStreamDelta
 │   │   │   ├── local.py      LocalLLMClient（llama-server / 非思考模式 / 流式）
@@ -32,8 +42,10 @@ project/
 │   │   │   └── provider.py   按配置装配客户端（依赖注入点）
 │   │   └── api/
 │   │       ├── health.py     GET /api/health
+│   │       ├── sessions.py   POST /api/sessions、…/end、GET …/messages
 │   │       └── chat.py       POST /api/chat、POST /api/chat/stream
-│   ├── tests/                自动测试（health / 错误 / 配置 / 前端 / 模型 / 聊天 / 流式 / 过滤）
+│   ├── tests/                自动测试（health / 错误 / 配置 / 前端 / 数据库 / 会话 / 模型 / 聊天 / 流式 / 过滤）
+│   ├── data/                 SQLite 数据库文件（自动创建，已在 .gitignore 中）
 │   ├── requirements.txt
 │   └── pytest.ini
 ├── frontend/                 静态页面，无构建步骤，可独立启动
@@ -112,7 +124,7 @@ cd backend
 预期响应：
 
 ```json
-{ "status": "ok", "version": "0.1.0", "service": "ai-study-companion" }
+{ "status": "ok", "version": "0.4.0", "service": "ai-study-companion" }
 ```
 
 > 除前端静态文件、`/api/*`、`/docs`、`/openapi.json` 之外的路径不存在时返回 404，
@@ -229,6 +241,116 @@ data: {"code":"llm_unavailable","message":"无法连接本地模型服务，请�
 > CPU 推理约 9~11 tokens/秒，一句话回答通常 1~4 秒；`LOCAL_LLM_TIMEOUT_SECONDS`
 > 默认 120 秒，指的是**两个数据块之间**的最大间隔，长回答只要一直在往外吐就不会超时。
 
+## 学习记录（Session）与数据库
+
+V0.4 起每一段学习与每一轮问答都会写进 SQLite。数据文件默认在
+`backend\data\app.db`，路径由 `DATABASE_PATH` 决定（相对路径按 `backend/` 解析），
+已经被 `.gitignore` 忽略，不会进版本库。
+
+### 三张表
+
+| 表 | 存什么 |
+| --- | --- |
+| `students` | 设备本地匿名标识（不是账号，没有密码、没有登录界面） |
+| `sessions` | 一段学习：科目、状态（`active` / `finished`）、开始与结束时间 |
+| `messages` | 聊天消息：角色（`user` / `assistant`）、正文、provider、时间 |
+
+> `messages` 表**没有任何承载思考内容的列**：`reasoning_content` 与 `<think>` 块
+> 在模型客户端就被丢弃，既不会展示，也不会落库、进日志。
+
+### 初始化与迁移
+
+服务启动时（`create_app` 的 lifespan）会**自动建表 / 升级**，正常情况下不用管。
+想不启动服务就确认数据库状态：
+
+```cmd
+cd backend
+..\.venv\Scripts\python.exe -m app.db
+```
+
+输出包含数据库路径、结构版本、每张表的行数。这个命令是**幂等**的：重复执行不会
+重复建表，也不会改动已有数据。
+
+表结构变化一律通过 `backend/app/db/schema.py` 的 `MIGRATIONS` 追加迁移，
+升级进度记在 SQLite 自带的 `PRAGMA user_version` 里，不需要额外的版本表。
+每次升级的语句都写成 `IF NOT EXISTS`，所以升级中途被打断，下次启动重跑也安全。
+数据库版本比程序支持的更新时会**拒绝启动**（而不是悄悄按老结构写坏数据）。
+
+启动时还会顺手清掉**一条消息都没有**的 `sessions` 行（见下面「0 条记录不保存」），
+日志里会写「已清理 N 个没有消息的空 Session」。这是唯一一处会删除数据的启动动作，
+删的都是没有内容的空记录；`messages` 表与有内容的学习记录不受影响。
+
+### 三个接口
+
+```cmd
+:: 1. 开始学习（科目：math / chinese / english / other）
+curl -X POST http://127.0.0.1:8000/api/sessions ^
+     -H "Content-Type: application/json" -d "{\"subject\":\"math\"}"
+
+:: 2. 带着 session_id 问答（流式同理，把路径换成 /api/chat/stream）
+curl -X POST http://127.0.0.1:8000/api/chat ^
+     -H "Content-Type: application/json" ^
+     -d "{\"message\":\"1+1=?\",\"session_id\":\"ses-3f0c…\"}"
+
+:: 3. 读取这段学习的记录（前端重开页面就是靠它恢复）
+curl http://127.0.0.1:8000/api/sessions/ses-3f0c…/messages
+
+:: 4. 结束本次学习
+curl -X POST http://127.0.0.1:8000/api/sessions/ses-3f0c…/end
+```
+
+`session_id` 是**可选**的：不传时问答照常进行，只是不写库（与 V0.3 行为一致）。
+
+### 什么时候会写库
+
+一个回合（提问 + 最终回答）**要么全写、要么不写**，两条消息在同一个事务里提交：
+
+| 情况 | 是否落库 |
+| --- | --- |
+| 模型完整答完（含流式收到 `done`） | ✅ 写两条 |
+| 模型服务没起来 / 超时 / 上游报错 | ❌ 零写入 |
+| 模型答了空内容，或只回了空白 / 换行 | ❌ 零写入 |
+| 提问是空白（`strip` 后为空） | ❌ 零写入（422，连模型都不调） |
+| 学生点了「停止生成」或关掉页面 | ❌ 零写入 |
+| 写库本身失败 | ❌ 事务整段回滚，并明确报错 |
+
+所以「停止」或「失败」之后重试**不会产生重复消息**，也不会留下「只有提问没有回答」
+的半截历史。流式响应里 `done` 事件的语义就是**这一回合已经落盘**。
+
+### 规则：0 条记录不保存
+
+「没有内容」不算一条学习记录，空记录也不会留在库里。三处一起保证：
+
+| 位置 | 做法 |
+| --- | --- |
+| 模型客户端 | 回答 `strip()` 后为空 → 按空回答处理（`llm_empty_response`），不返回空内容 |
+| 数据访问层 | `append_turn()` 拒绝任何空白正文（`EmptyMessageError`，422），整段不写 |
+| 前端 | 「开始学习」只记科目（内存态），**发出第一条消息时**才真正建记录；`session_id` 只在第一个回合落库之后才写 localStorage |
+| 服务启动 | 启动时全库清理所有 **0 条消息**的 `sessions` 行（这类记录没有任何内容可恢复） |
+
+效果：
+
+- 点「开始学习」后一条都没问 → 数据库里**没有**这段学习，刷新页面回到「未开始学习」；
+- 建了记录但第一条就失败/被取消 → 本地不会记住它（刷新不恢复），空壳由下次启动清掉；
+- 会话条在一条都没存时说的是「还没有保存任何内容」，不会显示「已保存 0 条」。
+
+### Session 的三种失败状态
+
+| 情况 | HTTP | 错误码 |
+| --- | --- | --- |
+| 记录不存在（id 写错、数据库被重置） | 404 | `session_not_found` |
+| 记录属于别的设备（`X-Student-Id` 不同） | 403 | `session_forbidden` |
+| 本次学习已经结束 | 409 | `session_finished` |
+
+三步判断的顺序是「存在 → 归属 → 状态」，所以不会因为错误码泄漏别的信息。
+`GET …/messages` 与写入用**同一套规则**：已结束的 Session 一律拒绝——
+V0.4 还没有历史列表入口，结束之后这段记录就不在界面上出现了。
+若将来要允许「结束后仍能翻看」，把 `app/db/service.py` 的
+`resolve_session(require_active=False)` 打开即可。
+
+> 流式接口的 session 校验发生在**流开始之前**，所以这三种错误返回的是普通 JSON
+> （HTTP 404 / 403 / 409），而不是一条 SSE `error` 事件。
+
 ## 前端启动（两种方式，任选一种）
 
 ### 方式一：同源打开（推荐，不需要跨域）
@@ -240,7 +362,8 @@ http://127.0.0.1:8000/
 ```
 
 页面就是聊天界面：顶部标题栏右侧有一个**后端状态按钮**（点击即重新探活），
-中间是消息区，底部是输入框与发送/停止按钮，页脚显示实际使用的后端地址
+下面一条**学习记录条**（开始 / 结束学习与当前状态），中间是消息区，
+底部是输入框与发送/停止按钮，页脚显示实际使用的后端地址
 （同源打开时是 `http://127.0.0.1:8000（同源）`）。
 
 同源请求不经过跨域，最不容易被浏览器设置、扩展或安全软件干扰。
@@ -276,11 +399,23 @@ http://127.0.0.1:5500/?api=auto
 
 ### 聊天界面的行为
 
+- **学习记录条**在最上面：点「开始学习」→ 选科目（数学 / 语文 / 英语 / 其他）→
+  会话条变黄并显示「准备学习：数学 · 发出第一条消息后才会保存」。
+  **此时还没有写任何记录**——发出第一条消息时才真正创建，创建成功后会话说
+  「正在学习：数学，已保存 N 条」。点「结束本次学习」结束这一段，记录保留在数据库里。
+- **没开始学习也能提问**，只是这一轮不会保存；会话条会一直提示
+  「未开始学习 · 这次的问答不会被保存」，不会被悄悄丢掉。
+- **重新打开页面会自动恢复记录**：本地记住的 Session 会被重新读出来，消息按原样渲染。
+  只有服务端明确说「记录不存在 / 不属于本机 / 已结束」时才丢弃本地 id；
+  **后端临时没起来不会清掉记录**，修好之后刷新即可。
+  **0 条记录的 Session 不会被恢复**（本地 id 要等到第一个回合落库才写，
+  详见上面「0 条记录不保存」）。
 - **用户消息立即显示**，AI 的回答**逐字追加**，不是等整段生成完再一次性出现。
   实测：一次 805 字的回答共 544 个 `delta` 事件，首个正文在 1.06 秒就出现了，
   而整段回答用了 50.6 秒。
 - 生成期间「发送」按钮变成红色的**「停止」**，点击即中止本次生成
-  （后端也会同时停掉模型计算）。已生成的部分会保留，并标注「已停止生成」。
+  （后端也会同时停掉模型计算，并且**这一轮不落库**）。已生成的部分会保留在屏幕上，
+  并标注「已停止生成（这一轮没有保存）」。
 - 生成期间输入框仍可继续打字，但**不会重复提交**。
   回车发送、`Shift+回车` 换行；中文输入法选词时的回车**不会**被当成发送。
 - 回答支持基础 Markdown：标题、有序/无序列表、加粗、斜体、删除线、
@@ -289,8 +424,8 @@ http://127.0.0.1:5500/?api=auto
 - 链接统一在新标签打开，地址做协议白名单校验；所有正文先转义再渲染，
   学生和模型的内容都无法注入 HTML。
 - 生成时会自动跟随滚动到底部；如果你手动上滑查看前面的内容，就不会再打扰你。
-- **本版本没有会话历史**：每次只把当前这一轮问题发给模型，它看不到上一轮。
-  这是 V0.3 的既定范围（Session 属于后续版本）。刷新页面即可清空对话。
+- **模型仍然看不到上一轮**：本版本只是把每一轮存下来供页面恢复显示，
+  多轮上下文属于后续版本。
 
 ### 后端或模型服务不可用时的表现
 
@@ -299,6 +434,8 @@ http://127.0.0.1:5500/?api=auto
 - **模型服务（llama-server）没启动**：约 2 秒内显示
   「本地模型服务没在运行。双击 D:\AIstudy\run-qwen3.5-4b-vision.bat…」，
   loading 状态一定会结束，同时顶部状态按钮会自动重新探活。
+- **学习记录失效**（数据库被重置、换了一台设备、本次学习已结束）：会明确提示原因，
+  并自动清掉本地记住的那条记录，让你能直接开一段新的，而不是每次发问都失败。
 
 两种情况下发送按钮都会恢复可用，可以直接重试。
 
@@ -348,24 +485,33 @@ cd backend
 ..\.venv\Scripts\python.exe -m pytest tests/test_chat_stream.py
 ```
 
-当前共 **167 项**，全部不依赖真实模型、真实网络或真实 API Key：
+当前共 **315 项**，全部不依赖真实模型、真实网络或真实 API Key：
 
 | 文件 | 覆盖内容 |
 | --- | --- |
 | `test_health.py` | 健康检查 |
 | `test_errors.py` | 统一错误结构 |
-| `test_config.py` | 配置读取与校验 |
+| `test_config.py` | 配置读取与校验、**版本号单一来源** |
 | `test_frontend.py` | 前端同源托管、404 / 405 语义 |
-| `test_llm_local.py` | 本地客户端（一次性调用、错误映射、非思考过滤） |
+| `test_frontend_assets.py` | 前端资源引用、会话控件、**JS 语法检查**（`node --check`）、**延迟创建记录** |
+| `test_db_database.py` | 建表 / 迁移幂等 / 外键 / WAL / 初始化命令 / 路径解析 |
+| `test_session_repository.py` | 数据访问层：**回合原子写入与整段回滚**、**空白内容拒写**、**空 Session 清理**、级联删除、重启后可读 |
+| `test_session_api.py` | 创建 / 结束 / 读取记录，三种失败状态与科目校验、**启动清理空记录** |
+| `test_llm_local.py` | 本地客户端（一次性调用、错误映射、非思考过滤、空白回答判定） |
 | `test_llm_stream.py` | 本地客户端（流式帧解析、真流式验证、跨帧思考过滤、断流判定） |
 | `test_reasoning_filter.py` | 思考内容过滤（含**穷举所有切片长度**验证不泄漏） |
 | `test_chat_api.py` | `POST /api/chat` |
 | `test_chat_stream.py` | `POST /api/chat/stream`（事件顺序 / 取消 / 错误 / 思考过滤 / 入参校验） |
+| `test_chat_persistence.py` | 落库行为：10 轮、重启后可读、取消与失败零写入、**空白回答零写入**、无重复消息 |
 
-> 其中 `test_first_text_delta_arrives_long_before_the_upstream_finishes`
-> 与 `test_streaming_matches_batch_for_every_chunk_size` 是两个关键用例：
-> 前者证明"增量是真流式而不是攒完再吐"，后者穷举每一种切片长度，
-> 证明 `<think>` 被切在相邻两段之间时也不会泄漏。
+> 四个关键用例：
+> `test_first_text_delta_arrives_long_before_the_upstream_finishes` 证明"增量是真流式
+> 而不是攒完再吐"；`test_streaming_matches_batch_for_every_chunk_size` 穷举每一种切片长度，
+> 证明 `<think>` 被切在相邻两段之间时也不会泄漏；
+> `test_append_turn_rolls_back_completely_when_the_answer_cannot_be_stored`
+> 用触发器故意让第二条消息写失败，证明不会留下半截记录；
+> `test_chat_guard_rejects_a_blank_reply_that_slips_past_the_client`
+> 证明即使调用方忘了判空，数据层也不会把空白存进库。
 
 ## 环境变量
 
@@ -374,7 +520,7 @@ cd backend
 | `APP_HOST` | `127.0.0.1` | 服务监听地址 |
 | `APP_PORT` | `8000` | 服务监听端口 |
 | `LOG_LEVEL` | `INFO` | `DEBUG`/`INFO`/`WARNING`/`ERROR`/`CRITICAL` |
-| `DATABASE_PATH` | `data/app.db` | 预留，至今不创建业务表 |
+| `DATABASE_PATH` | `data/app.db` | SQLite 文件（相对路径按 `backend/` 解析）；启动时自动建表 / 迁移 |
 | `LOCAL_LLM_BASE_URL` | `http://127.0.0.1:8080/v1` | 本地 llama-server 的 OpenAI-compatible 地址 |
 | `LOCAL_LLM_MODEL` | `Qwen3.5-4B-Q4_K_M` | 本地模型名，会随请求一起发给 llama-server |
 | `LOCAL_LLM_TIMEOUT_SECONDS` | `120` | 单次调用超时（1~600 秒） |
@@ -449,9 +595,16 @@ V0.3 已实现：`POST /api/chat/stream`（SSE，事件固定 `meta` / `delta` /
 增量式的思考内容过滤（含标签跨帧被切开的情况）、手机优先的聊天界面
 （消息区 / 输入框 / 发送 / 停止生成）、基础 Markdown 渲染。
 
-**尚未实现**（禁止提前实现）：会话历史（Session）、SQLite 业务表、问题分类、
-Teaching Engine、图片输入、云端 fallback、Guard、登录、Dashboard、
-角色皮肤、动画商城。
+V0.4 已实现：SQLite 数据层（`students` / `sessions` / `messages`，带迁移机制）、
+`POST /api/sessions`、`POST /api/sessions/{id}/end`、`GET /api/sessions/{id}/messages`、
+两个聊天接口支持可选 `session_id` 并原子落库、前端「开始学习 / 结束本次学习」与
+重新打开页面后恢复记录、**空记录不落库**（空白内容拒写 + 0 条记录的 Session
+前端不创建 / 不恢复，启动时全库清理）。应用版本号从本版起统一为 **0.4.0**
+（唯一来源是 `backend/app/__init__.py` 的 `__version__`）。
+
+**尚未实现**（禁止提前实现）：问题分类、Teaching Engine（策略 / 提示等级 / 教学状态）、
+知识点统计、错题表、长期 Learning Profile、家长后台、图片输入、云端 fallback、Guard、
+登录、Dashboard、角色皮肤、动画商城。
 
 ## 版本路线
 

@@ -192,13 +192,16 @@ class LocalLLMClient(LLMClient):
 
         content = self._extract_content(data)
         reply_text = strip_reasoning(content)
-        if not reply_text:
+        # 判断的是 strip 之后的内容。`strip_reasoning()` 本身就会 strip，
+        # 所以只回空白 / 换行时这里拿到的已经是空串；再 strip 一次是为了
+        # 「0 条内容不保存」这条规则不依赖别处的实现细节。
+        if not reply_text.strip():
             raise LLMEmptyResponseError(
                 "本地模型返回了空回答",
                 details={
                     "endpoint": self.endpoint,
                     "reason": "空内容"
-                    if not content
+                    if not content.strip()
                     else "内容全部是思考块",
                 },
             )

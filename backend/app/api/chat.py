@@ -3,9 +3,17 @@
 - `POST /api/chat`：一次性问答，返回完整回答（V0.2）。
 - `POST /api/chat/stream`：SSE 流式问答，回答逐段下发（V0.3）。
 
-会话历史（Session）、问题分类、教学策略、多模态输入都**不属于**这两个接口。
-两个接口都只把**当前这一轮**学生消息发给模型——也就是说模型看不到上一轮，
-会话记忆属于后续版本。
+两个接口都接受**可选**的 `session_id`（V0.4）：
+
+- 不传：行为与 V0.3 完全一致，不写入数据库；
+- 传了：先校验这段学习记录能不能写（不存在 404 / 别人的 403 / 已结束 409），
+  模型答完之后，把「提问 + 最终回答」在**同一个事务**里落库。
+
+保存策略是**要么全写、要么不写**：流式失败、用户点停止、空回答都不会留下
+任何记录，因此不会出现「只有提问没有回答」的半截历史，重试也不会产生重复消息。
+
+会话历史（Session 的多轮上下文）**不属于**本版本：模型依然只看到当前这一轮。
+本版本只是把每一轮存下来，供前端重新打开页面后恢复显示。
 """
 
 from __future__ import annotations
@@ -21,6 +29,9 @@ from pydantic import BaseModel, Field, field_validator
 from app.core.errors import AppError
 from app.core.logging import get_logger
 from app.core.sse import SSE_MEDIA_TYPE, sse_event
+from app.db.deps import get_repository, get_student_id
+from app.db.repository import Repository, SessionRecord
+from app.db.service import resolve_optional_session
 from app.llm.base import LLMClient, LLMStreamDelta
 from app.llm.provider import get_llm_client
 from app.llm.reasoning import StreamingReasoningFilter
@@ -31,6 +42,9 @@ router = APIRouter(tags=["chat"])
 
 #: 单条消息最大长度，防止超长输入把本地模型的上下文打爆
 MAX_MESSAGE_CHARS = 4000
+
+#: session_id 最大长度（本程序生成的形如 `ses-` + 32 位十六进制）
+MAX_SESSION_ID_CHARS = 64
 
 #: 流式响应的响应头。
 #: `no-cache, no-transform` 防止中间层缓存或改写；`X-Accel-Buffering: no`
@@ -49,6 +63,14 @@ class ChatRequest(BaseModel):
         max_length=MAX_MESSAGE_CHARS,
         description="学生的问题，不能为空",
     )
+    session_id: str | None = Field(
+        default=None,
+        max_length=MAX_SESSION_ID_CHARS,
+        description=(
+            "所属学习记录的 id（V0.4）。留空表示本次问答不保存；"
+            "填了就必须是当前设备下进行中的 Session。"
+        ),
+    )
 
     @field_validator("message")
     @classmethod
@@ -57,6 +79,15 @@ class ChatRequest(BaseModel):
         if not stripped:
             raise ValueError("message 不能为空")
         return stripped
+
+    @field_validator("session_id")
+    @classmethod
+    def _blank_session_is_none(cls, value: str | None) -> str | None:
+        """`session_id=""` 或全空格等同于不传，避免前端把空串原样发上来。"""
+        if value is None:
+            return None
+        stripped = value.strip()
+        return stripped or None
 
 
 class ChatResponse(BaseModel):
@@ -71,22 +102,77 @@ class ChatResponse(BaseModel):
     model: str = Field(description="本次实际使用的模型名")
 
 
+async def _save_turn(
+    repository: Repository,
+    session: SessionRecord | None,
+    *,
+    question: str,
+    answer: str,
+    provider: str,
+    request_id: str,
+) -> None:
+    """把一个完整回合落库；`session` 为 `None` 时（没带 session_id）什么都不做。
+
+    只有**模型完整答完**才会走到这里。异常不吞：写不进去就让请求失败，
+    绝不允许「界面显示成功、记录里却没有」这种静默不一致。
+    """
+    if session is None:
+        return
+
+    user_message, assistant_message = await asyncio.to_thread(
+        repository.append_turn,
+        session_id=session.id,
+        user_content=question,
+        assistant_content=answer,
+        provider=provider,
+    )
+    logger.info(
+        "回合已保存 | request_id=%s | session_id=%s | message_ids=%d,%d",
+        request_id,
+        session.id,
+        user_message.id,
+        assistant_message.id,
+    )
+
+
 @router.post(
     "/chat",
     response_model=ChatResponse,
     summary="向本地模型提问（一次性返回最终回答）",
     description=(
         "调用本地 llama-server 提供的 Qwen3.5-4B，全链路为非思考模式。\n\n"
+        "请求可带 `session_id`：带了且合法时，会把这一问一答保存到学习记录里；"
+        "不带则与 V0.3 行为一致（不落库）。\n\n"
         "故障时返回统一错误结构，`code` 可能为 `llm_unavailable`（模型服务未启动）、"
         "`llm_timeout`（超时）、`llm_upstream_error`（上游非 2xx）、"
-        "`llm_invalid_response`（响应无法解析）或 `llm_empty_response`（空回答）。"
+        "`llm_invalid_response`（响应无法解析）、`llm_empty_response`（空回答）、"
+        "`session_not_found`（学习记录不存在）、`session_finished`（已结束）或"
+        "`session_forbidden`（属于别的设备）。"
     ),
 )
 async def chat(
     payload: ChatRequest,
+    request: Request,
     client: LLMClient = Depends(get_llm_client),
+    repository: Repository = Depends(get_repository),
+    student_id: str = Depends(get_student_id),
 ) -> ChatResponse:
+    request_id = getattr(request.state, "request_id", "") or "-"
+    # 先校验学习记录：不合法时直接返回 404 / 403 / 409，不用白跑一次模型
+    session = await asyncio.to_thread(
+        resolve_optional_session, repository, payload.session_id, student_id
+    )
+
     reply = await client.chat(payload.message)
+
+    await _save_turn(
+        repository,
+        session,
+        question=payload.message,
+        answer=reply.reply,
+        provider=reply.provider,
+        request_id=request_id,
+    )
     return ChatResponse(
         reply=reply.reply,
         provider=reply.provider,
@@ -109,26 +195,41 @@ async def chat(
         "注意：**HTTP 状态码在流开始时就已经确定（200）**，模型服务不可用、超时等"
         "故障只能通过 `error` 事件表达，前端必须按事件而不是状态码判断成败。\n\n"
         "思考内容（`reasoning_content` / `<think>` 块）不会出现在任何事件里。\n\n"
-        "客户端断开连接（关闭页面或点「停止生成」）时服务端会同时中止上游请求。"
+        "客户端断开连接（关闭页面或点「停止生成」）时服务端会同时中止上游请求。\n\n"
+        "请求可带 `session_id`：合法性在**流开始之前**校验，所以不存在 / 已结束 /"
+        "不属于本机的问题会直接以 404 / 409 / 403 返回，而不是变成 `error` 事件。"
+        "流正常结束后（`done` 之前）才会把这一问一答落库；中途出错或被取消都不写库。"
     ),
     responses={
         200: {
             "content": {SSE_MEDIA_TYPE: {}},
             "description": "SSE 事件流（meta / delta / done / error）",
-        }
+        },
+        403: {"description": "学习记录属于别的设备（session_forbidden）"},
+        404: {"description": "学习记录不存在（session_not_found）"},
+        409: {"description": "学习记录已结束（session_finished）"},
     },
 )
 async def chat_stream(
     payload: ChatRequest,
     request: Request,
     client: LLMClient = Depends(get_llm_client),
+    repository: Repository = Depends(get_repository),
+    student_id: str = Depends(get_student_id),
 ) -> StreamingResponse:
     request_id = getattr(request.state, "request_id", "") or "-"
+    # 在返回 StreamingResponse 之前校验：这样 session 的三种错误可以走正常的
+    # HTTP 状态码，前端拿到的是结构化 JSON 而不是一条 SSE error 事件。
+    session = await asyncio.to_thread(
+        resolve_optional_session, repository, payload.session_id, student_id
+    )
     return StreamingResponse(
         _stream_events(
             client=client,
             message=payload.message,
             request_id=request_id,
+            repository=repository,
+            session=session,
         ),
         media_type=SSE_MEDIA_TYPE,
         headers=dict(SSE_HEADERS),
@@ -140,6 +241,8 @@ async def _stream_events(
     client: LLMClient,
     message: str,
     request_id: str,
+    repository: Repository | None = None,
+    session: SessionRecord | None = None,
 ) -> AsyncIterator[str]:
     """把模型客户端的增量流翻译成 SSE 事件流。
 
@@ -147,15 +250,27 @@ async def _stream_events(
 
     - 正常：`meta` → `delta`… → `done`；
     - 上游出错：`error`（连 `meta` 都可能没有，如果连接就没建起来）；
-    - 空回答：`meta` → `error`（不会发 `done`）；
+    - 空回答：`meta` → `error`（不会发 `done`）。「空」指 `strip()` 之后没有内容，
+      所以模型只回了一串空格 / 换行也算空回答；
     - 客户端断开：不发任何事件，直接把取消向上抛。
 
     思考内容在这里被过滤**第二次**：第一道在 `app/llm/local.py` 的客户端里。
     多这一道是为了保证「SSE 输出层」一定干净——即使将来换了一个忘了过滤的
     客户端实现，前端也拿不到思考内容。
+
+    落库时机（V0.4）：只有在流**正常结束**、且正文 `strip()` 之后非空时，才在
+    `done` 之前把「提问 + 拼接好的完整回答」写进数据库。所以：
+
+    - 上游出错 / 空回答（含只有空白） → 走 `error`，不写库；
+    - 被取消（列表被 close 或 Cancel） → 直接抛出，不写库；
+    - `done` 一旦发出，就意味着这条记录已经落盘（`done` 语义 = 已保存）。
+
+    拼出来的正文与逐个 `delta` 拼接的结果**完全一致**（同一处累加），
+    不会出现「界面看到的」和「记录里存的」不一致。
     """
     started = time.perf_counter()
     emitted_chars = 0
+    answer_parts: list[str] = []
     finish_reason: str | None = None
     reasoning_filter = StreamingReasoningFilter()
 
@@ -192,12 +307,14 @@ async def _stream_events(
                 safe = reasoning_filter.feed(current.text)
                 if safe:
                     emitted_chars += len(safe)
+                    answer_parts.append(safe)
                     yield sse_event("delta", {"text": safe})
             current = None
 
         tail = reasoning_filter.flush()
         if tail:
             emitted_chars += len(tail)
+            answer_parts.append(tail)
             yield sse_event("delta", {"text": tail})
 
     except asyncio.CancelledError:
@@ -239,18 +356,60 @@ async def _stream_events(
         )
         return
 
-    if emitted_chars == 0:
-        logger.warning("流式回答为空 | request_id=%s", request_id)
+    # 「有内容」要看 strip 之后的结果：只回了一串空格 / 换行不算回答。
+    # 如果按字符数判断，这种回答会被当成「完整回答」写进学习记录，
+    # 记录里就多出一条看不见的空消息（V0.4：0 条内容不保存）。
+    answer = "".join(answer_parts)
+    if not answer.strip():
+        logger.warning(
+            "流式回答为空 | request_id=%s | chars=%d", request_id, emitted_chars
+        )
         yield sse_event(
             "error",
             {
                 "code": "llm_empty_response",
                 "message": "模型没有返回任何内容，请再试一次",
-                "details": {"endpoint": getattr(client, "provider", "")},
+                "details": {
+                    "endpoint": getattr(client, "provider", ""),
+                    "reason": "空内容" if not emitted_chars else "内容全是空白",
+                },
                 "request_id": request_id,
             },
         )
         return
+
+    # 走到这里说明回答是完整的。先落库再发 done：这样一旦前端收到 done，
+    # 就可以认为这条记录一定已经保存好了（不会出现"显示成功但没存"）。
+    if repository is not None and session is not None:
+        try:
+            await _save_turn(
+                repository,
+                session,
+                question=message,
+                answer=answer,
+                provider=client.provider,
+                request_id=request_id,
+            )
+        except AppError as exc:
+            # 回答已经在屏幕上显示出来了，这里必须让学生知道"没存上"，
+            # 所以不发 done，改发 error —— 前端会明确提示保存失败。
+            logger.warning(
+                "回合保存失败 | request_id=%s | session_id=%s | code=%s | %s",
+                request_id,
+                session.id,
+                exc.code,
+                exc.message,
+            )
+            yield sse_event(
+                "error",
+                {
+                    "code": exc.code,
+                    "message": f"回答已生成，但保存学习记录失败：{exc.message}",
+                    "details": exc.details,
+                    "request_id": request_id,
+                },
+            )
+            return
 
     logger.info(
         "流式问答完成 | request_id=%s | reply_chars=%d | finish_reason=%s",

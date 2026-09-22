@@ -1,7 +1,8 @@
 """应用配置。
 
 所有配置统一从环境变量（可选 `.env` 文件）读取，禁止在代码中硬编码密钥。
-本版本仅建立配置系统，不连接数据库、不调用任何模型。
+本模块只负责读取与校验配置，不主动建立数据库连接、也不调用模型
+（数据库在 `app.main` 的 lifespan 里按需初始化）。
 """
 
 from __future__ import annotations
@@ -12,9 +13,14 @@ from pathlib import Path
 from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from app import __version__ as APP_VERSION
+
 VALID_LOG_LEVELS = ("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL")
 
-DEFAULT_VERSION = "0.1.0"
+#: 默认版本号。**唯一来源是 `app/__init__.py` 的 `__version__`**，
+#: 这里只是取个别名——升版时只改那一处，避免两个数字各写一遍、然后漏掉一个
+#: （`tests/test_config.py` 有一条用例守着「两者必须相等」）。
+DEFAULT_VERSION = APP_VERSION
 
 BACKEND_ROOT = Path(__file__).resolve().parents[2]
 PROJECT_ROOT = BACKEND_ROOT.parent
@@ -42,7 +48,8 @@ class Settings(BaseSettings):
     # --- 日志 -------------------------------------------------------------
     log_level: str = "INFO"
 
-    # --- 数据库（本版本仅预留，不创建任何业务表） --------------------------
+    # --- 数据库（V0.4 起真正使用：students / sessions / messages） ----------
+    # 相对路径按 backend/ 解析，见 database_file 属性。
     database_path: str = "data/app.db"
 
     # --- 本地模型：由 llama-server 提供 OpenAI-compatible 接口（V0.2 起真正使用） ---
@@ -93,6 +100,18 @@ class Settings(BaseSettings):
         if configured:
             return Path(configured).expanduser().resolve()
         return DEFAULT_FRONTEND_DIR
+
+    @property
+    def database_file(self) -> Path:
+        """数据库文件的绝对路径。
+
+        与 `frontend_path` 同理：相对路径按 `backend/` 解析，而不是按进程的
+        当前工作目录——否则从仓库根启动和从 `backend/` 启动会写出两个库。
+        """
+        raw = Path(self.database_path).expanduser()
+        if raw.is_absolute():
+            return raw
+        return (BACKEND_ROOT / raw).resolve()
 
     @property
     def cors_origins_list(self) -> list[str]:

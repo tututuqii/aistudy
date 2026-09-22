@@ -142,6 +142,154 @@ body {
   }
 }
 
+/* ---------------------------------------------------------------- 学习会话条 */
+
+.session-bar {
+  flex: 0 0 auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 16px;
+  background: var(--surface-soft);
+  border-bottom: 1px solid var(--border);
+  font-size: 0.78rem;
+}
+
+.session-info {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  color: var(--text-muted);
+}
+
+.session-dot {
+  flex: 0 0 auto;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.session-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.session-bar[data-state="active"] {
+  background: var(--brand-soft);
+  border-bottom-color: #cfdcff;
+}
+
+.session-bar[data-state="active"] .session-info {
+  color: #2450c8;
+}
+
+/* 已选科目、但还没发出第一条消息：此时后端还没有这段记录 */
+.session-bar[data-state="pending"] {
+  background: var(--pending-soft);
+  border-bottom-color: #f0e2bc;
+}
+
+.session-bar[data-state="pending"] .session-info {
+  color: var(--pending);
+}
+
+.session-actions {
+  flex: 0 0 auto;
+  display: inline-flex;
+  gap: 7px;
+}
+
+.session-button {
+  padding: 6px 12px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.session-button:hover:not(:disabled) {
+  border-color: var(--brand);
+  color: var(--brand);
+}
+
+.session-button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.session-button-primary {
+  background: var(--brand);
+  border-color: var(--brand);
+  color: #fff;
+}
+
+.session-button-primary:hover:not(:disabled) {
+  color: #fff;
+  opacity: 0.92;
+}
+
+.session-button-end {
+  color: var(--text-muted);
+}
+
+.session-button-end:hover:not(:disabled) {
+  border-color: var(--error);
+  color: var(--error);
+}
+
+.subject-picker {
+  flex: 1 0 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--border);
+}
+
+/* 这个元素默认是 flex，必须显式让 hidden 生效 */
+.subject-picker[hidden] {
+  display: none;
+}
+
+.subject-picker-label {
+  color: var(--text-muted);
+}
+
+.subject-button {
+  padding: 5px 12px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 0.78rem;
+  cursor: pointer;
+}
+
+.subject-button:hover {
+  border-color: var(--brand);
+  color: var(--brand);
+}
+
+.subject-button-cancel {
+  color: var(--text-muted);
+}
+
+.subject-button-cancel:hover {
+  border-color: var(--text-muted);
+  color: var(--text-muted);
+}
+
 /* ---------------------------------------------------------------- 消息区 */
 
 .chat-log {
@@ -170,6 +318,24 @@ body {
   margin: 8px 0 0;
   color: var(--text-muted);
   font-size: 0.87rem;
+}
+
+.welcome-note {
+  margin: 14px 0 0;
+  padding: 9px 13px;
+  border-radius: 10px;
+  background: var(--pending-soft);
+  color: #8a6100;
+  font-size: 0.8rem;
+}
+
+.welcome-note[hidden] {
+  display: none;
+}
+
+.welcome-note-error {
+  background: var(--error-soft);
+  color: var(--error);
 }
 
 .examples {
@@ -256,6 +422,28 @@ body {
 
 .message-notice-warn {
   color: var(--pending);
+}
+
+/* 居中的系统提示："开始学习：数学"、"本次学习已结束" 之类 */
+.system-notice {
+  align-self: center;
+  margin: 2px 0;
+  padding: 6px 13px;
+  border-radius: 999px;
+  background: var(--surface-soft);
+  color: var(--text-muted);
+  font-size: 0.78rem;
+  text-align: center;
+}
+
+.system-notice-ok {
+  background: var(--ok-soft);
+  color: var(--ok);
+}
+
+.system-notice-error {
+  background: var(--error-soft);
+  color: var(--error);
 }
 
 /* 等待首个增量时的三点动画 */
@@ -514,5 +702,18 @@ body {
   .composer-button {
     min-width: 58px;
     padding: 0 12px;
+  }
+
+  .session-bar {
+    padding: 8px 10px;
+  }
+
+  .session-text {
+    font-size: 0.73rem;
+  }
+
+  .session-button {
+    padding: 5px 10px;
+    font-size: 0.74rem;
   }
 }

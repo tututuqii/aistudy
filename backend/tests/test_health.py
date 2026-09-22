@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from fastapi.testclient import TestClient
 
+from app import __version__
+
 
 def test_health_returns_ok(client: TestClient) -> None:
     response = client.get("/api/health")
@@ -11,7 +13,8 @@ def test_health_returns_ok(client: TestClient) -> None:
     assert response.status_code == 200
     payload = response.json()
     assert payload["status"] == "ok"
-    assert payload["version"] == "0.1.0"
+    # 只与包版本比较，不在测试里再抄一遍数字（升版时才不用改两处）
+    assert payload["version"] == __version__
     assert payload["service"] == "ai-study-companion"
 
 

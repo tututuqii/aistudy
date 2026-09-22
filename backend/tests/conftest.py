@@ -1,14 +1,20 @@
 """pytest 全局配置。
 
-自动测试不得依赖真实模型、真实网络或真实 API Key。
+两条硬约束：
+
+1. 自动测试**不得**依赖真实模型、真实网络或真实 API Key；
+2. 每个用例一个**独立的临时数据库**——V0.4 起聊天会写 SQLite，
+   如果所有用例共用一个文件，用例之间会互相污染（消息条数、Session 状态都会串）。
 """
 
 from __future__ import annotations
 
 import sys
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import pytest
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
@@ -16,19 +22,19 @@ if str(BACKEND_ROOT) not in sys.path:
     sys.path.insert(0, str(BACKEND_ROOT))
 
 from app.core.config import Settings, get_settings  # noqa: E402
+from app.db.repository import Repository  # noqa: E402
 from app.main import create_app  # noqa: E402
 
 
-@pytest.fixture(scope="session")
-def test_settings(tmp_path_factory: pytest.TempPathFactory) -> Settings:
-    """测试专用配置：显式传入，不读取开发者的真实 .env。"""
-    tmp_dir = tmp_path_factory.mktemp("ai-study")
+@pytest.fixture()
+def test_settings(tmp_path: Path) -> Settings:
+    """测试专用配置：显式传入，不读取开发者的真实 .env，数据库落在 tmp_path。"""
     return Settings(
         _env_file=None,  # type: ignore[call-arg]
         app_host="127.0.0.1",
         app_port=8000,
         log_level="WARNING",
-        database_path=str(tmp_dir / "test.db"),
+        database_path=str(tmp_path / "test.db"),
         local_llm_base_url="http://127.0.0.1:8080/v1",
         local_llm_model="Qwen3.5-4B-Q4_K_M",
         deepseek_api_key="",
@@ -37,10 +43,47 @@ def test_settings(tmp_path_factory: pytest.TempPathFactory) -> Settings:
 
 
 @pytest.fixture()
-def client(test_settings: Settings) -> TestClient:
-    """不访问网络的 TestClient。"""
+def app(test_settings: Settings) -> Iterator[FastAPI]:
+    """不带网络访问的应用实例（lifespan 未启动，数据库由依赖按需初始化）。"""
     get_settings.cache_clear()
-    app = create_app(test_settings)
+    application = create_app(test_settings)
+    yield application
+    get_settings.cache_clear()
+
+
+@pytest.fixture()
+def client(app: FastAPI) -> Iterator[TestClient]:
+    """不访问网络的 TestClient（进入上下文，lifespan 会跑，数据库会初始化）。"""
     with TestClient(app) as test_client:
         yield test_client
-    get_settings.cache_clear()
+
+
+@pytest.fixture()
+def repository(client: TestClient) -> Repository:
+    """当前用例的数据仓库，用于直接断言落库结果。"""
+    return client.app.state.repository
+
+
+@pytest.fixture()
+def make_client(test_settings: Settings) -> Callable[[Settings | None], TestClient]:
+    """构造额外应用实例的工厂，用来模拟「后端重启」。
+
+    同一个 `database_path` 上新建一个应用，等价于进程重启后重新连上同一个库。
+    用法必须是 `with make_client() as c:` —— 只有进入上下文，lifespan 才会执行。
+    """
+
+    def _make(settings: Settings | None = None) -> TestClient:
+        get_settings.cache_clear()
+        return TestClient(create_app(settings or test_settings))
+
+    return _make
+
+
+@pytest.fixture()
+def student_headers() -> Callable[..., dict[str, str]]:
+    """构造带学生标识的请求头。"""
+
+    def _headers(student_id: str = "stu-test0001") -> dict[str, str]:
+        return {"X-Student-Id": student_id}
+
+    return _headers

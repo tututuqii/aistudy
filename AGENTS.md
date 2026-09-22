@@ -46,11 +46,14 @@
 ## 目录约定
 
 ```text
-backend/app/main.py          FastAPI 入口（create_app 工厂 + 前端同源托管）
+backend/app/main.py          FastAPI 入口（create_app 工厂 + lifespan 建库 + 前端同源托管）
 backend/app/core/            config / logging / errors / sse / frontend / middleware
+backend/app/db/              SQLite 层：schema（DDL + 迁移）/ database（连接 + 迁移执行）/
+                             repository（唯一的 SQL）/ service（Session 领域规则）/
+                             errors / deps（依赖注入）/ __main__（python -m app.db）
 backend/app/llm/             模型调用层：base（接口）/ local（本地实现）/
                              reasoning（思考内容过滤）/ errors / provider
-backend/app/api/             路由层，按业务域拆分模块
+backend/app/api/             路由层，按业务域拆分模块（health / sessions / chat）
 backend/tests/               自动测试
 frontend/                    静态页面（无构建步骤，可独立启动，也可由后端托管）
 frontend/markdown.js         最小 Markdown 渲染器（零依赖，含 XSS 防护）
@@ -68,8 +71,45 @@ prompts/                     各版本开发提示词，只读参考
   改动前先读该模块的文档字符串。`reasoning_content` 与 `<think>` 块
   不得进入返回值、数据库或日志。
 - 配置一律经 `app.core.config.Settings` 注入，禁止在业务代码里直接读 `os.environ`。
+  数据库文件路径用 `Settings.database_file`（相对路径按 `backend/` 解析），不要自己拼 `Path`。
 - 错误一律抛 `AppError` 或 `HTTPException`，由 `app.core.errors` 统一转成错误响应结构。
 - 日志不得包含密码、API Key、完整思考内容或不必要的学生隐私。
+
+### 数据库（SQLite）的约定
+
+- **DDL 只在 `app/db/schema.py`**，**SQL 只在 `app/db/repository.py`**。
+  路由层不得出现 `SELECT` / `CREATE TABLE`；跨模块判断写入归属与可用性的逻辑放
+  `app/db/service.py`（它不写 SQL，也不碰 HTTP）。
+- 表结构变化**必须追加一条迁移**（`MIGRATIONS` 末尾加 `(版本号, (语句…))` 并把
+  `SCHEMA_VERSION` 改掉），不许改动历史迁移项；语句必须幂等（`IF NOT EXISTS`）。
+  版本号记录在 `PRAGMA user_version`。
+- `Repository` 的方法都是**同步**的：路由里用 `await asyncio.to_thread(...)` 调用，
+  不要把同步 IO 直接跑在事件循环上。
+- 写消息只走 `Repository.append_turn()`：用户提问与 AI 回答在**同一个事务**里落库。
+  任何失败（上游报错、空回答、用户点停止、保存失败）都必须**零写入**——
+  这是「取消和失败请求不会制造重复消息」的实现基础。
+- **0 条内容不保存**（改落库相关代码前必须知道）：
+  - `append_turn()` 拒绝 `strip()` 后为空的正文（抛 `EmptyMessageError`），整段不写；
+  - 流式判断「有没有答」要看 `strip()` 之后的结果，不能只看字符数
+    （否则一串空格会被当成完整回答存进去）；
+  - 前端「开始学习」**不立刻建记录**，推迟到发出第一条消息；
+    `session_id` 只在第一个回合落库之后才写 localStorage —— 所以
+    「选了科目没提问」「建了记录第一条就失败」都不会在刷新后被恢复成空对话；
+  - `Repository.purge_empty_sessions()` 删除所有 0 条消息的 Session，
+    由 `app/main.py` 的 lifespan 在**启动时**全库调用一次。
+    新增会删除数据的启动动作时，先读这里的约定。
+- 只有**最终回答**入库：`messages` 表没有任何承载思考内容的列，
+  `reasoning_content` / `<think>` 块不得进入数据库或日志。
+- 聊天接口的 `session_id` 是**可选**的：不传就与 V0.3 行为一致（不落库）。
+  改这里时别把不带 session 的调用方（旧前端、curl）弄坏。
+- `X-Student-Id` 是设备本地匿名标识，**不是登录**。缺省回落到 `local`；
+  格式非法要报 400，不能静默改写（否则一个学生会被拆成两条记录）。
+- **不要用 `Depends(get_settings)` 拿数据库路径**：`create_app(settings)` 允许注入
+  另一份配置（测试就是这么做的）。用 `app.db.deps.get_app_settings`，
+  它读的是 `app.state.settings`。
+- `AppError` 的子类**必须一起覆写 `__init__`**（见 `app/db/errors.py` 的说明）。
+  `AppError.__init__` 取的是关键字参数，不会读子类的 `code` / `status_code` 类属性，
+  只写类属性会让错误码静默变成 `internal_error`（真的踩过）。
 
 ### 流式（SSE）的约定
 
@@ -112,6 +152,15 @@ curl -X POST http://127.0.0.1:8000/api/chat -H "Content-Type: application/json" 
 
 :: 试一次流式问答（-N 关掉 curl 自己的缓冲，否则看不到实时效果）
 curl -N -X POST http://127.0.0.1:8000/api/chat/stream -H "Content-Type: application/json" -d "{\"message\":\"用三句话说明勾股定理\"}"
+
+:: 开始一段学习 / 写记录 / 读记录（V0.4）
+curl -X POST http://127.0.0.1:8000/api/sessions -H "Content-Type: application/json" -d "{\"subject\":\"math\"}"
+curl -X POST http://127.0.0.1:8000/api/chat -H "Content-Type: application/json" -d "{\"message\":\"1+1=?\",\"session_id\":\"ses-...\"}"
+curl http://127.0.0.1:8000/api/sessions/ses-.../messages
+curl -X POST http://127.0.0.1:8000/api/sessions/ses-.../end
+
+:: 不启动服务就建库 / 检查库（幂等）
+cd backend && ..\.venv\Scripts\python.exe -m app.db
 
 :: 运行测试
 run-tests.bat

@@ -21,6 +21,8 @@ from pathlib import Path
 
 import pytest
 
+from app.db.schema import SESSION_SUBJECTS
+
 FRONTEND_DIR = Path(__file__).resolve().parents[2] / "frontend"
 
 #: 匹配 `<script src="x">` / `<link href="x">` 里的本地资源
@@ -94,3 +96,128 @@ def test_javascript_files_have_valid_syntax(script: str) -> None:
     )
 
     assert result.returncode == 0, f"{script} 语法错误：\n{result.stdout}\n{result.stderr}"
+
+
+# ------------------------------------------------------------- V0.4 会话 UI
+
+
+def test_index_has_the_session_controls() -> None:
+    """「开始学习」「结束本次学习」这些元素不能被误删（app.js 直接按 id 取）。"""
+    html = (FRONTEND_DIR / "index.html").read_text(encoding="utf-8")
+
+    for element_id in (
+        'id="session-bar"',
+        'id="session-text"',
+        'id="start-session"',
+        'id="end-session"',
+        'id="subject-picker"',
+        'id="welcome-note"',
+    ):
+        assert element_id in html, f"index.html 缺少 {element_id}"
+
+
+def test_subject_picker_offers_all_four_subjects() -> None:
+    """科目按钮必须与后端 SESSION_SUBJECTS 一一对应，否则点了会 422。"""
+    html = (FRONTEND_DIR / "index.html").read_text(encoding="utf-8")
+
+    for subject in SESSION_SUBJECTS:
+        assert f'data-subject="{subject}"' in html, f"缺少科目按钮：{subject}"
+
+
+def test_app_script_calls_the_session_endpoints() -> None:
+    """三个 Session 接口都必须在脚本里被调用到（否则界面上的按钮是死的）。"""
+    script = (FRONTEND_DIR / "app.js").read_text(encoding="utf-8")
+
+    assert "/api/sessions" in script
+    assert "/end" in script
+    assert "/messages" in script
+
+
+def test_app_script_sends_the_student_header_and_session_id() -> None:
+    """持续对不上这两个字段，V0.4 的落库与恢复就完全不生效。"""
+    script = (FRONTEND_DIR / "app.js").read_text(encoding="utf-8")
+
+    assert "X-Student-Id" in script
+    assert "session_id" in script
+    assert "aiStudy.sessionId" in script
+    assert "aiStudy.studentId" in script
+
+
+# ------------------------------------------------------------- 空记录不留痕
+
+
+def _function_body(script: str, name: str) -> str:
+    """按大括号配对取出 `name` 的函数体。
+
+    只做文本检查够用；这些函数体里没有带大括号的字符串字面量。
+    """
+    start = script.index("function " + name)
+    opening = script.index("{", start)
+    depth = 0
+    for index in range(opening, len(script)):
+        char = script[index]
+        if char == "{":
+            depth += 1
+        elif char == "}":
+            depth -= 1
+            if depth == 0:
+                return script[opening : index + 1]
+    raise AssertionError(f"没有找到 {name} 的函数体")
+
+
+def test_app_script_delays_session_creation_until_the_first_message() -> None:
+    """「开始学习」不许立刻建后端记录。
+
+    守的是「0 条记录不保存」：选了科目但一条都没问的时候，数据库里不该留下
+    这段学习的空壳（否则刷新页面还会恢复出一段空白对话）。
+    """
+    script = (FRONTEND_DIR / "app.js").read_text(encoding="utf-8")
+
+    begin = _function_body(script, "beginStudy")
+    assert "pendingSubject" in begin, "beginStudy 应该把科目先放内存里"
+    assert "createSessionRequest" not in begin, "beginStudy 不该创建 Session"
+    assert "writeStored" not in begin, "beginStudy 不该写本地记录"
+
+    ensure = _function_body(script, "ensureSessionId")
+    assert "createSessionRequest" in ensure, "真正的创建应该发生在发第一条消息时"
+    assert "adoptSession" in ensure
+
+    # 发送流程必须在发请求之前拿到 session id
+    send = _function_body(script, "sendMessage")
+    assert "ensureSessionId" in send
+    assert "pendingSubject" in send
+
+
+def test_app_script_only_remembers_a_session_after_it_has_content() -> None:
+    """`session_id` 只在第一个回合落库之后才写 localStorage。"""
+    script = (FRONTEND_DIR / "app.js").read_text(encoding="utf-8")
+
+    adopt = _function_body(script, "adoptSession")
+    assert "writeStored" not in adopt, "刚建完记录时还不该写本地 id"
+
+    persist = _function_body(script, "persistSessionId")
+    assert "writeStored" in persist
+
+    note = _function_body(script, "noteSavedTurn")
+    assert "persistSessionId" in note, "落库之后才允许记住这段学习"
+
+
+def test_restore_skips_a_session_without_any_message() -> None:
+    """兜底：万一本地留下了 0 条记录的 id，刷新时也不该恢复成空白对话。"""
+    script = (FRONTEND_DIR / "app.js").read_text(encoding="utf-8")
+
+    restore = _function_body(script, "restoreSession")
+    assert "payload.messages" in restore
+    assert "dropSession" in restore
+
+
+def test_session_bar_never_says_zero_saved() -> None:
+    """会话条要么说「还没保存任何内容」，要么说「已保存 N 条」，不说 0 条。"""
+    script = (FRONTEND_DIR / "app.js").read_text(encoding="utf-8")
+    styles = (FRONTEND_DIR / "styles.css").read_text(encoding="utf-8")
+
+    assert "已保存 0 条" not in script
+    assert "还没有保存任何内容" in script
+    assert "准备学习" in script
+    # 只选了科目时的样式也要有，否则会话条看起来和未开始一样
+    assert '.session-bar[data-state="pending"]' in styles

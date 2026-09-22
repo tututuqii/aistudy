@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import pytest
 
-from app.core.config import Settings, get_settings
+from app import __version__ as PACKAGE_VERSION
+from app.core.config import DEFAULT_VERSION, Settings, get_settings
 
 
 def test_defaults_are_usable_without_env() -> None:
     settings = Settings(_env_file=None)  # type: ignore[call-arg]
 
-    assert settings.app_version == "0.1.0"
+    assert settings.app_version == "0.4.0"
     assert settings.app_host == "127.0.0.1"
     assert settings.app_port == 8000
     assert settings.log_level == "INFO"
@@ -96,3 +97,12 @@ def test_settings_singleton_is_cached() -> None:
     get_settings.cache_clear()
     assert get_settings() is get_settings()
     get_settings.cache_clear()
+
+
+def test_version_has_a_single_source_of_truth() -> None:
+    """版本号只能写在 `app/__init__.py`：配置层必须复用它，不许各写一份。
+
+    两处各写一份的结果就是「升了包版本，`/api/health` 还报旧号」。
+    """
+    assert DEFAULT_VERSION == PACKAGE_VERSION
+    assert Settings(_env_file=None).app_version == PACKAGE_VERSION  # type: ignore[call-arg]

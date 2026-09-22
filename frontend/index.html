@@ -22,12 +22,35 @@
       </button>
     </header>
 
+    <!-- 学习 Session：开始 / 结束 / 当前状态 -->
+    <div class="session-bar" id="session-bar" data-state="idle">
+      <div class="session-info">
+        <span class="session-dot" aria-hidden="true"></span>
+        <span class="session-text" id="session-text">未开始学习 · 这次的问答不会被保存</span>
+      </div>
+      <div class="session-actions">
+        <button class="session-button session-button-primary" id="start-session"
+                type="button" aria-expanded="false" aria-controls="subject-picker">开始学习</button>
+        <button class="session-button session-button-end" id="end-session"
+                type="button" hidden>结束本次学习</button>
+      </div>
+      <div class="subject-picker" id="subject-picker" hidden>
+        <span class="subject-picker-label">选择科目</span>
+        <button class="subject-button" type="button" data-subject="math">数学</button>
+        <button class="subject-button" type="button" data-subject="chinese">语文</button>
+        <button class="subject-button" type="button" data-subject="english">英语</button>
+        <button class="subject-button" type="button" data-subject="other">其他</button>
+        <button class="subject-button subject-button-cancel" type="button" data-cancel="1">取消</button>
+      </div>
+    </div>
+
     <main class="chat-log" id="chat-log" role="log" aria-label="对话记录" aria-live="polite">
       <div class="welcome" id="welcome">
         <p class="welcome-title">你好，我是你的学习助手。</p>
         <p class="welcome-text">
           把不会的题目、想弄懂的概念发给我，我陪你一步步想清楚。
         </p>
+        <p class="welcome-note" id="welcome-note" hidden></p>
         <div class="examples" id="examples">
           <button class="example" type="button" data-question="勾股定理是什么？一句话说清">勾股定理是什么</button>
           <button class="example" type="button" data-question="一个班有40人，男生比女生多8人，男女生各多少人？请给出步骤">和差问题怎么解</button>
@@ -47,7 +70,7 @@
     </form>
 
     <footer class="app-footer">
-      <span>V0.3 流式聊天</span>
+      <span>V0.4 学习记录</span>
       <span class="app-footer-sep" aria-hidden="true">·</span>
       <span id="footer-api">-</span>
     </footer>
