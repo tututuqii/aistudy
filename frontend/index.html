@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#f5f6fa" />
+  <title>AI 学习助手</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app">
+    <header class="app-header">
+      <h1 class="app-title">AI 学习助手</h1>
+      <p class="app-subtitle">你的学习工具与学习教练</p>
+    </header>
+
+    <main class="app-main">
+      <section class="card" aria-labelledby="status-heading">
+        <h2 class="card-title" id="status-heading">系统状态</h2>
+
+        <div class="status" id="status" data-state="checking" role="status" aria-live="polite">
+          <span class="status-dot" aria-hidden="true"></span>
+          <span class="status-text" id="status-text">正在检查后端服务…</span>
+        </div>
+
+        <dl class="meta">
+          <div class="meta-row">
+            <dt>后端地址</dt>
+            <dd id="api-base">-</dd>
+          </div>
+          <div class="meta-row">
+            <dt>服务版本</dt>
+            <dd id="version">-</dd>
+          </div>
+          <div class="meta-row">
+            <dt>最近检查</dt>
+            <dd id="checked-at">-</dd>
+          </div>
+        </dl>
+
+        <button class="btn" id="recheck" type="button">重新检查</button>
+
+        <p class="hint" id="hint">
+          后端未启动时本页会提示异常，不会一直等待。默认后端地址为
+          <code>http://127.0.0.1:8000</code>。
+        </p>
+      </section>
+    </main>
+
+    <footer class="app-footer">
+      <span>V0.1 项目骨架</span>
+    </footer>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
