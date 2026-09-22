@@ -10,9 +10,10 @@ uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
 
 启动后：
 
-- `http://127.0.0.1:8000/` 直接打开前端页面（同源托管，推荐）
+- `http://127.0.0.1:8000/` 直接打开前端聊天页面（同源托管，推荐）
 - `http://127.0.0.1:8000/api/health` 健康检查
-- `http://127.0.0.1:8000/api/chat` 向本地 Qwen 提问（需先启动 llama-server）
+- `http://127.0.0.1:8000/api/chat` 向本地 Qwen 提问（一次性返回）
+- `http://127.0.0.1:8000/api/chat/stream` 同上，SSE 流式返回
 - `http://127.0.0.1:8000/docs` 接口文档
 """
 
@@ -71,7 +72,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application = FastAPI(
         title=settings.app_name,
         version=settings.app_version,
-        description="AI 学习助手后端服务（V0.2：接入本地 Qwen3.5-4B，非思考模式）。",
+        description="AI 学习助手后端服务（V0.3：流式聊天，非思考模式）。",
         docs_url="/docs",
         redoc_url=None,
     )

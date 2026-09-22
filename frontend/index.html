@@ -4,55 +4,56 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta name="theme-color" content="#f5f6fa" />
+  <meta name="format-detection" content="telephone=no" />
   <title>AI 学习助手</title>
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
   <div class="app">
     <header class="app-header">
-      <h1 class="app-title">AI 学习助手</h1>
-      <p class="app-subtitle">你的学习工具与学习教练</p>
+      <div class="app-header-text">
+        <h1 class="app-title">AI 学习助手</h1>
+        <p class="app-subtitle">你的学习工具与学习教练</p>
+      </div>
+      <button class="backend-status" id="backend-status" type="button" data-state="checking"
+              title="点击重新检查后端" aria-live="polite">
+        <span class="status-dot" aria-hidden="true"></span>
+        <span class="status-text" id="status-text">检查中</span>
+      </button>
     </header>
 
-    <main class="app-main">
-      <section class="card" aria-labelledby="status-heading">
-        <h2 class="card-title" id="status-heading">系统状态</h2>
-
-        <div class="status" id="status" data-state="checking" role="status" aria-live="polite">
-          <span class="status-dot" aria-hidden="true"></span>
-          <span class="status-text" id="status-text">正在检查后端服务…</span>
-        </div>
-
-        <dl class="meta">
-          <div class="meta-row">
-            <dt>后端地址</dt>
-            <dd id="api-base">-</dd>
-          </div>
-          <div class="meta-row">
-            <dt>服务版本</dt>
-            <dd id="version">-</dd>
-          </div>
-          <div class="meta-row">
-            <dt>最近检查</dt>
-            <dd id="checked-at">-</dd>
-          </div>
-        </dl>
-
-        <button class="btn" id="recheck" type="button">重新检查</button>
-
-        <p class="hint" id="hint">
-          后端未启动时本页会提示异常，不会一直等待。后端已托管本页时直接用当前地址，
-          否则回退到 <code>http://127.0.0.1:8000</code>，也可用
-          <code>?api=http://127.0.0.1:8000</code> 指定。
+    <main class="chat-log" id="chat-log" role="log" aria-label="对话记录" aria-live="polite">
+      <div class="welcome" id="welcome">
+        <p class="welcome-title">你好，我是你的学习助手。</p>
+        <p class="welcome-text">
+          把不会的题目、想弄懂的概念发给我，我陪你一步步想清楚。
         </p>
-      </section>
+        <div class="examples" id="examples">
+          <button class="example" type="button" data-question="勾股定理是什么？一句话说清">勾股定理是什么</button>
+          <button class="example" type="button" data-question="一个班有40人，男生比女生多8人，男女生各多少人？请给出步骤">和差问题怎么解</button>
+          <button class="example" type="button" data-question="用番茄钟学习该怎么安排时间？简单说说">番茄钟怎么用</button>
+        </div>
+      </div>
     </main>
 
+    <form class="composer" id="composer" autocomplete="off">
+      <label class="sr-only" for="input">输入你的问题</label>
+      <textarea class="composer-input" id="input" rows="1" maxlength="4000"
+                placeholder="输入你的问题，按回车发送…" enterkeyhint="send"
+                aria-describedby="composer-hint"></textarea>
+      <button class="composer-button" id="send" type="submit">发送</button>
+      <button class="composer-button composer-button-stop" id="stop" type="button" hidden>停止</button>
+      <p class="sr-only" id="composer-hint">按回车发送，按住 Shift 再按回车可以换行。</p>
+    </form>
+
     <footer class="app-footer">
-      <span>V0.1 项目骨架</span>
+      <span>V0.3 流式聊天</span>
+      <span class="app-footer-sep" aria-hidden="true">·</span>
+      <span id="footer-api">-</span>
     </footer>
   </div>
 
+  <script src="markdown.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

@@ -47,11 +47,13 @@
 
 ```text
 backend/app/main.py          FastAPI 入口（create_app 工厂 + 前端同源托管）
-backend/app/core/            config / logging / errors / frontend / middleware
-backend/app/llm/             模型调用层：base（接口）/ local（本地实现）/ errors / provider
+backend/app/core/            config / logging / errors / sse / frontend / middleware
+backend/app/llm/             模型调用层：base（接口）/ local（本地实现）/
+                             reasoning（思考内容过滤）/ errors / provider
 backend/app/api/             路由层，按业务域拆分模块
 backend/tests/               自动测试
 frontend/                    静态页面（无构建步骤，可独立启动，也可由后端托管）
+frontend/markdown.js         最小 Markdown 渲染器（零依赖，含 XSS 防护）
 prompts/                     各版本开发提示词，只读参考
 ```
 
@@ -68,6 +70,24 @@ prompts/                     各版本开发提示词，只读参考
 - 配置一律经 `app.core.config.Settings` 注入，禁止在业务代码里直接读 `os.environ`。
 - 错误一律抛 `AppError` 或 `HTTPException`，由 `app.core.errors` 统一转成错误响应结构。
 - 日志不得包含密码、API Key、完整思考内容或不必要的学生隐私。
+
+### 流式（SSE）的约定
+
+- 客户端侧：`LLMClient.astream()` 产出 `LLMStreamDelta`（只有 `text` 与
+  `finish_reason`，**没有**承载思考内容的字段）。
+- 传输侧：路由用 `app/core/sse.py` 的 `sse_event()` 编码，事件名只能是
+  `meta` / `delta` / `done` / `error`（`SSE_EVENTS` 有白名单校验，写错会直接抛异常）。
+- **SSE 的 HTTP 状态码在流开始时就已经是 200**，故障只能靠 `error` 事件表达。
+  改流式路由时不要试图用状态码表达错误。
+- `meta` 必须在**上游连接成功之后**才发（当前实现是先预取第一个增量再发），
+  这样「收到 meta」才等价于「上游已连上」；连不上时前端只会收到一个 `error`。
+- 取消（客户端断开 / 用户点停止）会以 `CancelledError` 抛进生成器，
+  必须原样抛出，**不得吞掉、也不得翻译成 `error` 事件**，否则取消流程会卡住。
+- 思考内容过滤有两层：`app/llm/reasoning.py` 的增量过滤器（客户端内）
+  与路由层再过滤一次（纵深防御）。改动任何一层都要保住
+  `test_streaming_matches_batch_for_every_chunk_size` 的「穷举切片」不变量。
+- 流结束时若**既没有 `finish_reason` 也没有 `[DONE]`**，一律判定为上游中断，
+  抛 `LLMUpstreamCancelledError`，绝不把半截回答当完整回答。
 
 ## 常用命令
 
@@ -87,23 +107,38 @@ cd backend && ..\.venv\Scripts\python.exe -m app.main
 D:\AIstudy\run-qwen3.5-4b-vision.bat
 :: 就绪检查：curl http://127.0.0.1:8080/health  → {"status":"ok"}
 
-:: 试一次问答
+:: 试一次问答（一次性）
 curl -X POST http://127.0.0.1:8000/api/chat -H "Content-Type: application/json" -d "{\"message\":\"1+1=?\"}"
+
+:: 试一次流式问答（-N 关掉 curl 自己的缓冲，否则看不到实时效果）
+curl -N -X POST http://127.0.0.1:8000/api/chat/stream -H "Content-Type: application/json" -d "{\"message\":\"用三句话说明勾股定理\"}"
 
 :: 运行测试
 run-tests.bat
 
-:: 仅在需要独立调试前端时启动静态服务器
+:: 只在需要独立调试前端时启动静态服务器
 cd frontend && ..\.venv\Scripts\python.exe -m http.server 5500 --bind 127.0.0.1
 ```
 
 前端探活地址解析顺序：`?api=` 参数 → `localStorage` → 同源 → `http://127.0.0.1:8000`。
 改前端时必须保证两条路径（同源打开、独立服务器打开）都还能显示正常状态。
 
-自动测试**不得**启动真实 llama-server，一律用 `httpx.MockTransport` 或依赖替换。
+自动测试**不得**启动真实 llama-server，一律用 `httpx.MockTransport`、
+`app/dependency_overrides` 或自建流式传输层替换。
 
 改动 `.bat` 脚本后必须确认四点：**CRLF 换行、无 BOM、内容为纯 ASCII、首部带
 `chcp 65001 >nul`**。否则 `cmd.exe` 会出现「双击一闪而过」、路径解析错误或控制台中文乱码。
+
+改动 `frontend/*.js` 后必须过一遍语法检查——它们是零构建步骤的裸脚本，
+语法错误不会在 Python 侧报错，只会让页面静默降级（真实踩过：块注释里出现 `*/`
+把注释提前结束，`markdown.js` 整个文件失效，Markdown 静默退化成纯文本）：
+
+```cmd
+node --check frontend\markdown.js
+node --check frontend\app.js
+:: 或者
+cd backend && ..\.venv\Scripts\python.exe -m pytest tests/test_frontend_assets.py
+```
 
 ## 工作纪律
 

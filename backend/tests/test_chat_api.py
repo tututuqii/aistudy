@@ -5,10 +5,12 @@
 
 from __future__ import annotations
 
+from collections.abc import AsyncIterator
+
 import pytest
 from fastapi.testclient import TestClient
 
-from app.llm.base import LLMClient, LLMReply
+from app.llm.base import LLMClient, LLMReply, LLMStreamDelta
 from app.llm.errors import LLMTimeoutError, LLMUnavailableError
 from app.llm.provider import get_llm_client
 
@@ -19,6 +21,7 @@ class FakeLLMClient(LLMClient):
     """记录调用情况的假客户端。"""
 
     provider = "local"
+    model_name = MODEL
 
     def __init__(self, *, reply: str = "1 + 1 = 2", error: Exception | None = None) -> None:
         self._reply = reply
@@ -31,6 +34,16 @@ class FakeLLMClient(LLMClient):
         if self._error is not None:
             raise self._error
         return LLMReply(reply=self._reply, provider=self.provider, model=MODEL)
+
+    def astream(self, message: str) -> AsyncIterator[LLMStreamDelta]:
+        async def _generate() -> AsyncIterator[LLMStreamDelta]:
+            self.received.append(message)
+            if self._error is not None:
+                raise self._error
+            yield LLMStreamDelta(text=self._reply)
+            yield LLMStreamDelta(finish_reason="stop")
+
+        return _generate()
 
     async def aclose(self) -> None:
         self.closed = True

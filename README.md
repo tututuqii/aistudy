@@ -1,8 +1,8 @@
 # AI 学习助手
 
-面向小学五年级至高中阶段学生的学习工具与学习教练。当前版本 **V0.2**：
-在 V0.1 骨架上接通本地 Qwen3.5-4B（通过 llama-server 的 OpenAI-compatible 接口，
-全链路非思考模式）。**仍不建业务数据库表，不含会话历史、流式输出与教学策略。**
+面向小学五年级至高中阶段学生的学习工具与学习教练。当前版本 **V0.3**：
+在 V0.2 的单次问答之上加了 **SSE 流式输出**和**手机优先的聊天界面**
+（逐字实时显示、可停止生成、基础 Markdown）。**仍不建业务数据库表，不含会话历史与教学策略。**
 
 ## 目录结构
 
@@ -21,23 +21,26 @@ project/
 │   │   │   ├── config.py     基于环境变量的配置系统
 │   │   │   ├── logging.py    统一日志
 │   │   │   ├── errors.py     统一错误响应结构 + 全局异常处理器
+│   │   │   ├── sse.py        SSE 事件编码（meta / delta / done / error）
 │   │   │   ├── frontend.py   前端静态挂载（不接管 /api 前缀）
 │   │   │   └── middleware.py request_id / 访问日志中间件
 │   │   ├── llm/              模型调用层（可替换接口 + 本地实现）
-│   │   │   ├── base.py       LLMClient 接口与 LLMReply
-│   │   │   ├── local.py      LocalLLMClient（llama-server / 非思考模式）
+│   │   │   ├── base.py       LLMClient 接口、LLMReply、LLMStreamDelta
+│   │   │   ├── local.py      LocalLLMClient（llama-server / 非思考模式 / 流式）
+│   │   │   ├── reasoning.py  思考内容过滤（整段 + 增量，含跨帧标签）
 │   │   │   ├── errors.py     结构化异常（未启动 / 超时 / 上游错误 …）
 │   │   │   └── provider.py   按配置装配客户端（依赖注入点）
 │   │   └── api/
 │   │       ├── health.py     GET /api/health
-│   │       └── chat.py       POST /api/chat
-│   ├── tests/                自动测试（health / 错误 / 配置 / 前端 / 模型 / 聊天）
+│   │       └── chat.py       POST /api/chat、POST /api/chat/stream
+│   ├── tests/                自动测试（health / 错误 / 配置 / 前端 / 模型 / 聊天 / 流式 / 过滤）
 │   ├── requirements.txt
 │   └── pytest.ini
 ├── frontend/                 静态页面，无构建步骤，可独立启动
 │   ├── index.html
 │   ├── styles.css
-│   └── app.js
+│   ├── markdown.js           最小 Markdown 渲染器（零依赖，含 XSS 防护）
+│   └── app.js                聊天客户端（SSE 解析 + 停止生成）
 └── prompts/                  各版本开发提示词（只读参考）
 ```
 
@@ -147,7 +150,7 @@ Qwen3.5-4B 默认会输出思考内容，本项目用**双保险**关掉它：
 2. 解析响应时**只取** `choices[0].message.content`，并再剥一次 `<think>…</think>`。
    `reasoning_content` 从读取那一刻就被忽略，不会进入返回值、数据库或日志。
 
-### 接口示例
+### 接口：一次性问答
 
 ```cmd
 curl -X POST http://127.0.0.1:8000/api/chat ^
@@ -179,8 +182,52 @@ curl -X POST http://127.0.0.1:8000/api/chat ^
 `llm_invalid_response`（响应无法解析，502）、`llm_empty_response`（空回答，502）、
 `llm_upstream_cancelled`（上游中途断开，502）。
 
-> CPU 推理约 9 tokens/秒，一句话回答通常几秒；`LOCAL_LLM_TIMEOUT_SECONDS` 默认 120 秒。
-> **本版本没有流式输出**，前端页面也还没有聊天入口（V0.3 做）。
+### 接口：SSE 流式问答
+
+```cmd
+curl -N -X POST http://127.0.0.1:8000/api/chat/stream ^
+     -H "Content-Type: application/json" ^
+     -d "{\"message\":\"用三句话说明勾股定理\"}"
+```
+
+事件固定四种，正常顺序是 `meta` → `delta`… → `done`：
+
+```text
+event: meta
+data: {"provider":"local","model":"Qwen3.5-4B-Q4_K_M","request_id":"c59827339dd84eb8"}
+
+event: delta
+data: {"text":"勾"}
+
+event: delta
+data: {"text":"股定理是指…"}
+
+event: done
+data: {"chars":59,"finish_reason":"stop","elapsed_ms":3774}
+```
+
+出错时以 `error` 事件结束，**不会再发 `done`**：
+
+```text
+event: error
+data: {"code":"llm_unavailable","message":"无法连接本地模型服务，请确认 llama-server 已启动","details":{"endpoint":"…","reason":"ConnectError"},"request_id":"e95932db417a4b4c"}
+```
+
+三个必须知道的细节：
+
+1. **HTTP 状态码在流开始时就固定为 200**——这是 SSE 的固有语义。模型没启动、
+   超时这类故障只能通过 `error` 事件表达，**前端必须按事件而不是状态码判断成败**。
+2. `meta` 是在**上游连接成功之后**才发出的，所以「收到 meta」等价于「模型已开始生成」。
+   连不上时前端只会收到一个 `error`，不会先收到 `meta` 再收到 `error`。
+3. `finish_reason` 为 `length` 表示回答被 `LOCAL_LLM_MAX_TOKENS` 截断了
+   （默认 1024 token，中文大约 1500 字），前端会提示「回答到长度上限被截断了」。
+
+客户端中途断开（关页面、点「停止生成」）时，后端会**同时中止上游请求**。
+实测 llama-server 日志里会出现 `W srv stop: cancel task, id_task = N` 与
+`slot release`——模型不会继续白算一遍。
+
+> CPU 推理约 9~11 tokens/秒，一句话回答通常 1~4 秒；`LOCAL_LLM_TIMEOUT_SECONDS`
+> 默认 120 秒，指的是**两个数据块之间**的最大间隔，长回答只要一直在往外吐就不会超时。
 
 ## 前端启动（两种方式，任选一种）
 
@@ -192,9 +239,11 @@ curl -X POST http://127.0.0.1:8000/api/chat ^
 http://127.0.0.1:8000/
 ```
 
-页面会显示标题「AI 学习助手」，调用 `/api/health` 并显示后端正常或异常。
+页面就是聊天界面：顶部标题栏右侧有一个**后端状态按钮**（点击即重新探活），
+中间是消息区，底部是输入框与发送/停止按钮，页脚显示实际使用的后端地址
+（同源打开时是 `http://127.0.0.1:8000（同源）`）。
+
 同源请求不经过跨域，最不容易被浏览器设置、扩展或安全软件干扰。
-页面的「后端地址」一栏会显示 `http://127.0.0.1:8000（同源）`。
 
 ### 方式二：独立静态服务器（改前端时方便）
 
@@ -225,10 +274,33 @@ http://127.0.0.1:5500/?api=http://192.168.1.10:8000
 http://127.0.0.1:5500/?api=auto
 ```
 
-### 后端关闭时的表现
+### 聊天界面的行为
 
-页面会显示红色「后端异常：…」，并在 5 秒超时内给出结论，**不会无限等待**。
-失败原因会尽量说清是超时、连接不上，还是后端返回了错误状态码。
+- **用户消息立即显示**，AI 的回答**逐字追加**，不是等整段生成完再一次性出现。
+  实测：一次 805 字的回答共 544 个 `delta` 事件，首个正文在 1.06 秒就出现了，
+  而整段回答用了 50.6 秒。
+- 生成期间「发送」按钮变成红色的**「停止」**，点击即中止本次生成
+  （后端也会同时停掉模型计算）。已生成的部分会保留，并标注「已停止生成」。
+- 生成期间输入框仍可继续打字，但**不会重复提交**。
+  回车发送、`Shift+回车` 换行；中文输入法选词时的回车**不会**被当成发送。
+- 回答支持基础 Markdown：标题、有序/无序列表、加粗、斜体、删除线、
+  行内代码、围栏代码块、引用、分隔线、链接。
+  公式（`$…$`、`$$…$$`）**本版本只做预留**：原样展示、不做排版，也不含公式编辑器。
+- 链接统一在新标签打开，地址做协议白名单校验；所有正文先转义再渲染，
+  学生和模型的内容都无法注入 HTML。
+- 生成时会自动跟随滚动到底部；如果你手动上滑查看前面的内容，就不会再打扰你。
+- **本版本没有会话历史**：每次只把当前这一轮问题发给模型，它看不到上一轮。
+  这是 V0.3 的既定范围（Session 属于后续版本）。刷新页面即可清空对话。
+
+### 后端或模型服务不可用时的表现
+
+- **后端没启动**：顶部状态按钮变红显示「后端未连接」，5 秒超时内给结论，**不会无限等待**。
+  此时仍可发送问题，页面会立刻在消息区给出红色提示，并告诉你该双击哪个脚本。
+- **模型服务（llama-server）没启动**：约 2 秒内显示
+  「本地模型服务没在运行。双击 D:\AIstudy\run-qwen3.5-4b-vision.bat…」，
+  loading 状态一定会结束，同时顶部状态按钮会自动重新探活。
+
+两种情况下发送按钮都会恢复可用，可以直接重试。
 
 ## 常见环境问题
 
@@ -273,10 +345,27 @@ D:\AIstudy\project\backend>python -m app.main
 ```cmd
 cd backend
 ..\.venv\Scripts\python.exe -m pytest -v
-..\.venv\Scripts\python.exe -m pytest tests/test_health.py
+..\.venv\Scripts\python.exe -m pytest tests/test_chat_stream.py
 ```
 
-自动测试不依赖真实模型、真实网络或真实 API Key。
+当前共 **167 项**，全部不依赖真实模型、真实网络或真实 API Key：
+
+| 文件 | 覆盖内容 |
+| --- | --- |
+| `test_health.py` | 健康检查 |
+| `test_errors.py` | 统一错误结构 |
+| `test_config.py` | 配置读取与校验 |
+| `test_frontend.py` | 前端同源托管、404 / 405 语义 |
+| `test_llm_local.py` | 本地客户端（一次性调用、错误映射、非思考过滤） |
+| `test_llm_stream.py` | 本地客户端（流式帧解析、真流式验证、跨帧思考过滤、断流判定） |
+| `test_reasoning_filter.py` | 思考内容过滤（含**穷举所有切片长度**验证不泄漏） |
+| `test_chat_api.py` | `POST /api/chat` |
+| `test_chat_stream.py` | `POST /api/chat/stream`（事件顺序 / 取消 / 错误 / 思考过滤 / 入参校验） |
+
+> 其中 `test_first_text_delta_arrives_long_before_the_upstream_finishes`
+> 与 `test_streaming_matches_batch_for_every_chunk_size` 是两个关键用例：
+> 前者证明"增量是真流式而不是攒完再吐"，后者穷举每一种切片长度，
+> 证明 `<think>` 被切在相邻两段之间时也不会泄漏。
 
 ## 环境变量
 
@@ -292,7 +381,7 @@ cd backend
 | `LOCAL_LLM_MAX_TOKENS` | `1024` | 单次生成上限（1~8192） |
 | `LOCAL_LLM_TEMPERATURE` | `0.7` | 采样温度（0~2） |
 | `LOCAL_LLM_API_KEY` | 空 | 仅当 llama-server 用 `--api-key` 启动时需要，只存服务端 |
-| `DEEPSEEK_API_KEY` | 空 | 预留，云端兜底密钥，仅存服务端（V0.2 不调用云端） |
+| `DEEPSEEK_API_KEY` | 空 | 预留，云端兜底密钥，仅存服务端（至今不调用云端） |
 | `CORS_ALLOW_ORIGINS` | `*` | 允许的前端来源，逗号分隔（同源打开时用不到） |
 | `SERVE_FRONTEND` | `true` | 是否把 `frontend/` 托管到根路径；设为 `false` 则只提供 API |
 | `FRONTEND_DIR` | 空 | 前端目录；留空自动定位到仓库根下的 `frontend/` |
@@ -356,8 +445,13 @@ V0.1 已实现：可启动、可测试的骨架，`GET /api/health`，统一错�
 V0.2 已实现：可替换的 `LLMClient` 接口、`LocalLLMClient`、`POST /api/chat`，
 全链路非思考模式。
 
-**尚未实现**（禁止提前实现）：流式输出（SSE）、会话历史（Session）、SQLite 业务表、
-问题分类、Teaching Engine、图片上传、云端 fallback、Guard、登录、Dashboard。
+V0.3 已实现：`POST /api/chat/stream`（SSE，事件固定 `meta` / `delta` / `done` / `error`）、
+增量式的思考内容过滤（含标签跨帧被切开的情况）、手机优先的聊天界面
+（消息区 / 输入框 / 发送 / 停止生成）、基础 Markdown 渲染。
+
+**尚未实现**（禁止提前实现）：会话历史（Session）、SQLite 业务表、问题分类、
+Teaching Engine、图片输入、云端 fallback、Guard、登录、Dashboard、
+角色皮肤、动画商城。
 
 ## 版本路线
 

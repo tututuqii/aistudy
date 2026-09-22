@@ -28,7 +28,12 @@ echo ============================================================
 echo  Frontend : http://127.0.0.1:8000/     (open this in browser)
 echo  Backend  : http://127.0.0.1:8000
 echo  Health   : http://127.0.0.1:8000/api/health
+echo  Chat     : POST http://127.0.0.1:8000/api/chat        (one shot)
+echo  Stream   : POST http://127.0.0.1:8000/api/chat/stream (SSE)
 echo  API docs : http://127.0.0.1:8000/docs
+echo.
+echo  NOTE: the chat needs the local model server to be running:
+echo        D:\AIstudy\run-qwen3.5-4b-vision.bat
 echo  Press Ctrl+C to stop.
 echo ============================================================
 echo.

@@ -9,25 +9,38 @@
 推理模式：非思考模式
 ```
 
-非思考模式是**双保险**实现的，两处都在本文件：
+非思考模式是**双保险**实现的，两处都在本模块：
 
 1. 请求里带 `chat_template_kwargs: {"enable_thinking": false}` 与
    `reasoning_effort: "none"`。这两项在 llama.cpp b11100 + Qwen3.5-4B 上实测有效；
    实测 `reasoning_budget: 0` **无效**（模型照旧输出思考，且首轮响应可能整段被思考占满、
    `content` 为空），所以不采用。
-2. 解析响应时**只取** `choices[0].message.content`，并且再剥一次 `<think>…</think>`。
+2. 解析时**只取** `choices[0].message.content` / `choices[0].delta.content`，
+   并且在 `app/llm/reasoning.py` 里再剥一次 `<think>…</think>`。
    `reasoning_content` 从读取那一刻就被忽略，不可能进入返回值、数据库或日志。
+
+流式（`astream`）用的是同一套参数与同一个过滤器，区别只在于过滤按增量进行、
+需要处理标签被切在相邻两段之间的情况。实测 llama-server b11100 的流式行为：
+
+```text
+data: {"choices":[{"delta":{"role":"assistant","content":null}}]}   ← 首帧无正文，跳过
+data: {"choices":[{"delta":{"content":"勾"}}]}
+...
+data: {"choices":[{"finish_reason":"stop",...}]}                    ← stop 或 length
+data: [DONE]
+```
 """
 
 from __future__ import annotations
 
-import re
+import json
+from collections.abc import AsyncIterator
 from typing import Any
 
 import httpx
 
 from app.core.logging import get_logger
-from app.llm.base import LLMClient, LLMReply
+from app.llm.base import LLMClient, LLMReply, LLMStreamDelta
 from app.llm.errors import (
     LLMEmptyResponseError,
     LLMInvalidResponseError,
@@ -36,6 +49,9 @@ from app.llm.errors import (
     LLMUpstreamCancelledError,
     LLMUpstreamError,
 )
+from app.llm.reasoning import StreamingReasoningFilter, strip_reasoning
+
+__all__ = ["LocalLLMClient", "strip_reasoning"]
 
 logger = get_logger(__name__)
 
@@ -45,26 +61,11 @@ CHAT_COMPLETIONS_PATH = "/chat/completions"
 #: 错误详情里上游响应体的最大保留长度，避免把大段内容写进日志/响应
 BODY_SNIPPET_LIMIT = 500
 
-_THINK_BLOCK_RE = re.compile(
-    r"<think(?:ing)?>.*?</think(?:ing)?>", re.IGNORECASE | re.DOTALL
-)
-_THINK_OPEN_RE = re.compile(r"<think(?:ing)?>", re.IGNORECASE)
+#: 流式响应的结束标记
+STREAM_DONE_SENTINEL = "[DONE]"
 
-
-def strip_reasoning(text: str) -> str:
-    """剥掉 `<think>…</think>` 块，只留最终回答。
-
-    - 已闭合的思考块整段删除；
-    - 未闭合的思考块（生成被截断）从标签处截断——标签之后的内容都还在思考里；
-    - 同时兼容 `<thinking>` 写法。
-    """
-    if not text:
-        return ""
-    cleaned = _THINK_BLOCK_RE.sub("", text)
-    opened = _THINK_OPEN_RE.search(cleaned)
-    if opened is not None:
-        cleaned = cleaned[: opened.start()]
-    return cleaned.strip()
+#: 流式解析时，无法解析的 data 行最多容忍多少条（超过即判定上游异常）
+MAX_UNPARSABLE_STREAM_LINES = 3
 
 
 def _snippet(text: str, limit: int = BODY_SNIPPET_LIMIT) -> str:
@@ -110,11 +111,16 @@ class LocalLLMClient(LLMClient):
     def model(self) -> str:
         return self._model
 
-    def build_payload(self, message: str) -> dict[str, Any]:
+    @property
+    def model_name(self) -> str:
+        """对外暴露的模型名（配置值），不含本机文件路径。"""
+        return self._model
+
+    def build_payload(self, message: str, *, stream: bool = False) -> dict[str, Any]:
         """构造请求体。
 
         - 只带用户这一轮消息：会话历史（Session）属于后续版本；
-        - `stream=False`：SSE 属于 V0.3，本版本一次性返回；
+        - `stream=False` 走一次性返回，`stream=True` 供 SSE 路由使用；
         - 双保险关闭思考，见模块文档。
         """
         return {
@@ -122,7 +128,7 @@ class LocalLLMClient(LLMClient):
             "messages": [{"role": "user", "content": message}],
             "max_tokens": self._max_tokens,
             "temperature": self._temperature,
-            "stream": False,
+            "stream": stream,
             "chat_template_kwargs": {"enable_thinking": False},
             "reasoning_effort": "none",
         }
@@ -208,6 +214,166 @@ class LocalLLMClient(LLMClient):
             "本地模型回答完成 | model=%s | reply_chars=%d", model_name, len(reply_text)
         )
         return LLMReply(reply=reply_text, provider=self.provider, model=model_name)
+
+    async def astream(self, message: str) -> AsyncIterator[LLMStreamDelta]:
+        """流式返回最终回答的增量。
+
+        与 `chat()` 共用请求参数（非思考模式双保险）与思考内容过滤器，区别是
+        过滤按增量进行。实测的帧序列见模块文档字符串。三个关键处理：
+
+        1. 首帧只有 `delta.role`、`content` 为 `null`，不会产出任何增量；
+        2. `finish_reason` 只在最后一帧出现，单独作为一个增量产出，
+           供上层区分「正常回答完」与「被 max_tokens 截断」；
+        3. 流结束时**既没有 `finish_reason` 也没有 `[DONE]`**，判定为上游中途
+           断开，抛 `LLMUpstreamCancelledError`——绝不把半截回答当完整回答。
+        """
+        payload = self.build_payload(message, stream=True)
+
+        filter_ = StreamingReasoningFilter()
+        saw_done = False
+        finish_reason: str | None = None
+        unparsable = 0
+        reply_chars = 0
+
+        try:
+            async with self._client.stream(
+                "POST", self.endpoint, json=payload, headers=self._headers()
+            ) as response:
+                if response.status_code >= 400:
+                    body = (await response.aread()).decode("utf-8", "replace")
+                    raise LLMUpstreamError(
+                        f"本地模型服务返回 HTTP {response.status_code}",
+                        details={
+                            "endpoint": self.endpoint,
+                            "status_code": response.status_code,
+                            "body": _snippet(body),
+                        },
+                    )
+
+                async for line in response.aiter_lines():
+                    if not line or not line.startswith("data:"):
+                        # 空行与 SSE 注释行（以 ":" 开头的心跳）都是合法帧间隔
+                        continue
+                    raw = line[len("data:") :].strip()
+                    if not raw:
+                        continue
+                    if raw == STREAM_DONE_SENTINEL:
+                        saw_done = True
+                        continue
+
+                    try:
+                        chunk = json.loads(raw)
+                    except ValueError:
+                        # 流里的噪声帧：记日志并跳过，但数量超过阈值就判定上游异常，
+                        # 避免把"整条流都是垃圾"当成空回答糊弄过去。
+                        unparsable += 1
+                        if unparsable > MAX_UNPARSABLE_STREAM_LINES:
+                            raise LLMInvalidResponseError(
+                                "本地模型流式响应里有大量无法解析的数据帧",
+                                details={
+                                    "endpoint": self.endpoint,
+                                    "unparsable": unparsable,
+                                },
+                            ) from None
+                        logger.warning(
+                            "跳过无法解析的流式数据帧（第 %d 条）", unparsable
+                        )
+                        continue
+
+                    if isinstance(chunk, dict) and chunk.get("error"):
+                        raise LLMUpstreamError(
+                            "本地模型服务在流式响应中返回了错误",
+                            details={
+                                "endpoint": self.endpoint,
+                                "error": _snippet(
+                                    json.dumps(chunk["error"], ensure_ascii=False)
+                                ),
+                            },
+                        )
+
+                    text, reason = self._read_stream_chunk(chunk)
+                    if reason:
+                        finish_reason = reason
+
+                    safe = filter_.feed(text) if text else ""
+                    if safe:
+                        reply_chars += len(safe)
+                        yield LLMStreamDelta(text=safe)
+        except httpx.TimeoutException as exc:
+            raise LLMTimeoutError(
+                f"本地模型服务在 {self._timeout_seconds:.0f} 秒内没有响应",
+                details={
+                    "endpoint": self.endpoint,
+                    "timeout_seconds": self._timeout_seconds,
+                    "reason": type(exc).__name__,
+                    "reply_chars": reply_chars,
+                },
+            ) from exc
+        except httpx.RemoteProtocolError as exc:
+            raise LLMUpstreamCancelledError(
+                "本地模型服务在响应过程中中断了连接",
+                details={
+                    "endpoint": self.endpoint,
+                    "reason": type(exc).__name__,
+                    "reply_chars": reply_chars,
+                },
+            ) from exc
+        except httpx.HTTPError as exc:
+            raise LLMUnavailableError(
+                "无法连接本地模型服务，请确认 llama-server 已启动",
+                details={"endpoint": self.endpoint, "reason": type(exc).__name__},
+            ) from exc
+
+        # 流结束：把过滤器里可能残留的正文取回来（未闭合的思考块会被丢弃）
+        tail = filter_.flush()
+        if tail:
+            reply_chars += len(tail)
+            yield LLMStreamDelta(text=tail)
+
+        if finish_reason is None and not saw_done:
+            raise LLMUpstreamCancelledError(
+                "本地模型服务在回答未结束时中断了连接",
+                details={"endpoint": self.endpoint, "reply_chars": reply_chars},
+            )
+
+        # 只记录长度与结束原因，绝不记录回答正文以外的思考内容
+        logger.info(
+            "本地模型流式回答完成 | model=%s | reply_chars=%d | finish_reason=%s",
+            self._model,
+            reply_chars,
+            finish_reason,
+        )
+        yield LLMStreamDelta(finish_reason=finish_reason)
+
+    @staticmethod
+    def _read_stream_chunk(chunk: Any) -> tuple[str, str | None]:
+        """从一帧里取出 `(正文增量, finish_reason)`。
+
+        `delta.reasoning_content` 在这里被彻底忽略——不读、不存、不外传。
+        取不到正文时返回空字符串，由调用方决定是否产出增量。
+        """
+        if not isinstance(chunk, dict):
+            return "", None
+
+        choices = chunk.get("choices")
+        if not isinstance(choices, list) or not choices:
+            return "", None
+
+        first = choices[0]
+        if not isinstance(first, dict):
+            return "", None
+
+        raw_reason = first.get("finish_reason")
+        finish = raw_reason if isinstance(raw_reason, str) and raw_reason else None
+
+        delta = first.get("delta")
+        if not isinstance(delta, dict):
+            # 少数实现会把非流式结构混进流里，兼容一下 message
+            message = first.get("message")
+            delta = message if isinstance(message, dict) else {}
+
+        content = delta.get("content")
+        return (content if isinstance(content, str) else ""), finish
 
     @staticmethod
     def _extract_content(data: Any) -> str:
