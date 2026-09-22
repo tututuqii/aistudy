@@ -25,6 +25,7 @@ if not exist ".env" (
 )
 
 echo ============================================================
+echo  Frontend : http://127.0.0.1:8000/     (open this in browser)
 echo  Backend  : http://127.0.0.1:8000
 echo  Health   : http://127.0.0.1:8000/api/health
 echo  API docs : http://127.0.0.1:8000/docs

@@ -41,8 +41,9 @@
         <button class="btn" id="recheck" type="button">重新检查</button>
 
         <p class="hint" id="hint">
-          后端未启动时本页会提示异常，不会一直等待。默认后端地址为
-          <code>http://127.0.0.1:8000</code>。
+          后端未启动时本页会提示异常，不会一直等待。后端已托管本页时直接用当前地址，
+          否则回退到 <code>http://127.0.0.1:8000</code>，也可用
+          <code>?api=http://127.0.0.1:8000</code> 指定。
         </p>
       </section>
     </main>

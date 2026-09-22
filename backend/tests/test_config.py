@@ -17,6 +17,10 @@ def test_defaults_are_usable_without_env() -> None:
     assert settings.database_path == "data/app.db"
     assert settings.local_llm_base_url == "http://127.0.0.1:8080/v1"
     assert settings.local_llm_model == "Qwen3.5-4B-Q4_K_M"
+    assert settings.local_llm_timeout_seconds == 120.0
+    assert settings.local_llm_max_tokens == 1024
+    assert settings.local_llm_temperature == 0.7
+    assert settings.local_llm_api_key == ""
     assert settings.deepseek_api_key == ""
     assert settings.deepseek_enabled is False
 
@@ -43,6 +47,37 @@ def test_invalid_log_level_is_rejected() -> None:
 def test_invalid_port_is_rejected() -> None:
     with pytest.raises(ValueError):
         Settings(_env_file=None, app_port=0)  # type: ignore[call-arg]
+
+
+def test_local_llm_env_overrides() -> None:
+    settings = Settings(
+        _env_file=None,  # type: ignore[call-arg]
+        local_llm_timeout_seconds=30,
+        local_llm_max_tokens=256,
+        local_llm_temperature=0.2,
+        local_llm_api_key="not-a-real-key",
+    )
+
+    assert settings.local_llm_timeout_seconds == 30
+    assert settings.local_llm_max_tokens == 256
+    assert settings.local_llm_temperature == 0.2
+    assert settings.local_llm_api_key == "not-a-real-key"
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"local_llm_timeout_seconds": 0},
+        {"local_llm_timeout_seconds": 601},
+        {"local_llm_max_tokens": 0},
+        {"local_llm_max_tokens": 8193},
+        {"local_llm_temperature": -0.1},
+        {"local_llm_temperature": 2.1},
+    ],
+)
+def test_invalid_local_llm_params_are_rejected(overrides: dict) -> None:
+    with pytest.raises(ValueError):
+        Settings(_env_file=None, **overrides)  # type: ignore[call-arg]
 
 
 def test_cors_origins_parsing() -> None:

@@ -22,7 +22,8 @@ cd /d "%~dp0frontend"
 
 echo ============================================================
 echo  Frontend : http://127.0.0.1:5500
-echo  Open that URL in your browser. Keep this window open.
+echo  Optional : start-backend.bat already serves the page at
+echo             http://127.0.0.1:8000/  (same-origin, no CORS)
 echo  Press Ctrl+C to stop.
 echo ============================================================
 echo.
