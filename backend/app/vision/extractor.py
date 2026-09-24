@@ -34,6 +34,7 @@ from typing import Any
 
 from app.core.logging import get_logger
 from app.llm.base import LLMChatOptions, LLMClient, LLMImage
+from app.llm.errors import LLMError
 from app.vision.errors import InvalidExtractionError, VisionUnavailableError
 from app.vision.models import (
     DEFAULT_LOW_CONFIDENCE_THRESHOLD,
@@ -45,6 +46,8 @@ from app.vision.models import (
 
 __all__ = [
     "EXTRACTION_PROMPT",
+    "CloudVisionExtractor",
+    "FallbackVisionExtractor",
     "LocalVisionExtractor",
     "UnavailableVisionExtractor",
     "VisionExtractor",
@@ -253,6 +256,97 @@ class LocalVisionExtractor(VisionExtractor):
         return result
 
 
+class CloudVisionExtractor(LocalVisionExtractor):
+    """用**云端视觉模型**跑同一条识别指令（V0.7）。
+
+    识别指令与结构化校验完全复用——云端模型拿到的任务和本地一致，
+    只是权重不一样。`name` 进日志，用于区分"这次识别是谁做的"。
+    """
+
+    name = "cloud_vision"
+
+
+class FallbackVisionExtractor(VisionExtractor):
+    """本地识别**成功了但不合格**时的云端视觉兜底（V0.7）。
+
+    分层分工（与 `app/llm/fallback.py` 的 RoutingLLMClient 不重叠）：
+
+    - **硬失败**（连接不上、超时、返回非法结构）→ 由 `LLMClient` 层的
+      路由客户端兜底（带图 + 云端具备视觉能力时）；
+    - **软失败**（本层）：本地识别成功返回了，但**一道题都没认出**或
+      **存在低置信度题目**——识别"完成"了但质量存疑，值得换云端再试一次。
+      两次结果里留更好的那个（非空优先，其次取最低置信度更高者）。
+
+    云端兜底失败时**返回本地结果**而不是报错：本地已经给出了一份诚实的
+    观察值，云端失败不该把它毁掉；失败本身进日志（不含图片数据）。
+    """
+
+    name = "fallback_vision"
+
+    def __init__(
+        self,
+        primary: VisionExtractor,
+        secondary: VisionExtractor,
+        *,
+        threshold: float,
+    ) -> None:
+        self._primary = primary
+        self._secondary = secondary
+        self._threshold = float(threshold)
+        self.last_retry_reason: str | None = None
+
+    @property
+    def primary(self) -> VisionExtractor:
+        return self._primary
+
+    @property
+    def secondary(self) -> VisionExtractor:
+        return self._secondary
+
+    def _should_retry(self, result: ExtractionResult) -> tuple[bool, str]:
+        if result.is_empty:
+            return True, "empty_result"
+        if result.low_confidence_indexes:
+            return True, "low_confidence"
+        return False, ""
+
+    async def extract(self, image: LLMImage, *, hint: str = "") -> ExtractionResult:
+        result = await self._primary.extract(image, hint=hint)
+        retry, reason = self._should_retry(result)
+        if not retry:
+            self.last_retry_reason = None
+            return result
+
+        logger.info(
+            "本地识别质量存疑，尝试云端视觉兜底 | reason=%s | questions=%d",
+            reason,
+            len(result.questions),
+        )
+        try:
+            second = await self._secondary.extract(image, hint=hint)
+        except LLMError:
+            # 云端也没成：本地结果是诚实的观察值，不能因为它"质量存疑"就丢掉
+            logger.warning("云端视觉兜底失败，保留本地识别结果 | reason=%s", reason)
+            self.last_retry_reason = f"{reason}:cloud_failed"
+            return result
+
+        better = self._better_of(result, second)
+        self.last_retry_reason = reason if better is not result else None
+        return better
+
+    def _better_of(
+        self, primary: ExtractionResult, second: ExtractionResult
+    ) -> ExtractionResult:
+        """两次识别里留更好的那个：非空优先，其次最低置信度更高。"""
+        if primary.is_empty:
+            return second if not second.is_empty else primary
+        if second.is_empty:
+            return primary
+        primary_min = min(q.confidence for q in primary.questions)
+        second_min = min(q.confidence for q in second.questions)
+        return second if second_min > primary_min else primary
+
+
 class UnavailableVisionExtractor(VisionExtractor):
     """没有可用视觉通道时的显式占位。
 
@@ -291,15 +385,35 @@ def build_vision_extractor(
     *,
     enabled: bool = True,
     low_confidence_threshold: float = DEFAULT_LOW_CONFIDENCE_THRESHOLD,
+    cloud_client: LLMClient | None = None,
 ) -> VisionExtractor:
     """按配置装配视觉提取器。
 
     `enabled=False` 时给的是 `UnavailableVisionExtractor`——**不是 `None`**，
     这样上层不必处理"提取器可能不存在"这件事，永远只需要 `await extract(...)`。
+
+    `cloud_client` 是**直连云端**的客户端（V0.7）：
+    - 传了且声明了视觉能力 → 包一层 `FallbackVisionExtractor`，
+      本地识别"一道题都没认出"或"存在低置信度题"时换云端再试一次；
+    - 没传 / 未声明视觉能力 → 只用本地（路由层也把带图任务钉在本地，
+      两个层次分别兜"硬失败"与"质量存疑"两种不同的失败模式）。
     """
     if not enabled:
         return UnavailableVisionExtractor(reason="vision_disabled")
-    return LocalVisionExtractor(
+
+    primary = LocalVisionExtractor(
         client,
         low_confidence_threshold=low_confidence_threshold,
+    )
+    if cloud_client is None or not cloud_client.supports_vision:
+        return primary
+
+    secondary = CloudVisionExtractor(
+        cloud_client,
+        low_confidence_threshold=low_confidence_threshold,
+    )
+    return FallbackVisionExtractor(
+        primary,
+        secondary,
+        threshold=low_confidence_threshold,
     )

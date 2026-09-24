@@ -75,3 +75,36 @@ class LLMUpstreamCancelledError(LLMError):
 
     code = "llm_upstream_cancelled"
     status_code = status.HTTP_502_BAD_GATEWAY
+
+
+class LLMFallbackExhaustedError(LLMError):
+    """本地与云端兜底**全部失败**（V0.7）。
+
+    比"最后一个错误"更明确：details 里同时带两边的错误码，学生看到一句
+    "本地和云端都没能回答"，排查时能看到两条失败原因。
+    """
+
+    code = "llm_fallback_exhausted"
+    status_code = status.HTTP_502_BAD_GATEWAY
+
+
+class LLMDailyLimitError(LLMError):
+    """云端每日调用上限已用完（V0.7）。
+
+    触发场景：本地被显式关闭、只剩云端可用，而当天配额已耗尽。
+    429（Too Many Requests）比 5xx 更诚实——这不是故障，是配额。
+    """
+
+    code = "llm_daily_limit_reached"
+    status_code = status.HTTP_429_TOO_MANY_REQUESTS
+
+
+class LLMCapabilityMismatchError(LLMError):
+    """把任务发给了不具备所需能力的客户端（V0.7）。
+
+    例如带图任务发给了不支持视觉的云端模型。正常情况下 Model Router 会
+    在路由层拦住它——这条错误是防御性的：路由漏了也发不出去。
+    """
+
+    code = "llm_capability_mismatch"
+    status_code = status.HTTP_500_INTERNAL_SERVER_ERROR

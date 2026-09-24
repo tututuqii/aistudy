@@ -78,6 +78,9 @@ class LocalLLMClient(LLMClient):
 
     provider = "local"
 
+    #: 本机启动脚本绑定了 mmproj，本地具备视觉能力（V0.7 能力声明）。
+    supports_vision = True
+
     def __init__(
         self,
         *,
@@ -96,9 +99,12 @@ class LocalLLMClient(LLMClient):
         self._temperature = float(temperature)
         self._api_key = api_key.strip()
         # 单用户本地场景，每个请求一个客户端即可；连接复用留给后续版本按需引入。
+        # trust_env=False：llama-server 在 127.0.0.1，**永远不该走系统代理**——
+        # 否则代理环境（企业网关 / 抓包工具）会把"服务没启动"变成诡异的 502。
         self._client = httpx.AsyncClient(
             timeout=httpx.Timeout(self._timeout_seconds),
             transport=transport,
+            trust_env=False,
         )
         self._closed = False
 

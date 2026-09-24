@@ -61,8 +61,30 @@ class Settings(BaseSettings):
     # 仅当 llama-server 以 --api-key 启动时才需要；密钥只存服务端环境变量
     local_llm_api_key: str = ""
 
-    # --- 云端兜底（仅预留，V0.2 不发起任何云端调用） -----------------------
+    # --- 云端兜底（V0.2 仅预留；V0.7 起由 Model Router 真正使用） -----------
     deepseek_api_key: str = ""
+
+    # --- Model Router 与云端 fallback（V0.7） -------------------------------
+    # 云端总开关：false（默认）时一切任务只走本地，路由器直接给 LOCAL，
+    # 行为与 V0.6 完全一致。打开**且**配置了密钥才真的会兜底。
+    cloud_enabled: bool = False
+    # 云端 OpenAI-compatible 地址与文本模型（默认 DeepSeek）。
+    cloud_base_url: str = "https://api.deepseek.com/v1"
+    cloud_model: str = "deepseek-chat"
+    # 云端视觉模型：**留空 = 云端不支持图片**。此时路由器把带图任务钉在本地，
+    # 绝不把图片发给不支持的模型；配置后（任何多模态 OpenAI-compatible 模型）
+    # 错题识别失败 / 置信度低 / 没认出题时才能走云端视觉兜底。
+    cloud_vision_model: str = ""
+    # 云端调用超时（两个数据块之间的最大间隔，与本地同一语义）。
+    cloud_timeout_seconds: float = Field(default=60.0, gt=0, le=600)
+    # 云端瞬时故障（超时 / 上游 5xx）的最大重试次数，0 表示不重试。
+    cloud_max_retries: int = Field(default=1, ge=0, le=5)
+    # 每日云端调用上限（0 = 不限制）。计数在进程内存里，重启清零——
+    # 单用户本地场景足够，也不为此引入新的持久化状态。
+    cloud_daily_call_limit: int = Field(default=200, ge=0)
+    # 本地总开关：false 且云端可用时，一切任务直接走云端
+    #（验收项"关闭本地模型后自动使用 cloud"）。
+    local_llm_enabled: bool = True
 
     # --- 教学调试元数据（V0.6.6） ------------------------------------------
     # 打开后，聊天响应会额外带一段教学决策元数据（策略 / 提示等级 / 是否允许
@@ -172,6 +194,14 @@ class Settings(BaseSettings):
     def deepseek_enabled(self) -> bool:
         """是否配置了云端兜底密钥（本版本仅用于健康信息展示，不做任何调用）。"""
         return bool(self.deepseek_api_key.strip())
+
+    @property
+    def cloud_ready(self) -> bool:
+        """云端兜底是否真的可用：显式开关打开 **且** 已配置密钥。
+
+        只看开关不看密钥（或只看密钥不看开关）都会让"关掉云端"变成空话。
+        """
+        return self.cloud_enabled and bool(self.deepseek_api_key.strip())
 
 
 @lru_cache(maxsize=1)

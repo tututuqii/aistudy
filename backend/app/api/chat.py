@@ -43,6 +43,7 @@ from app.db.deps import get_repository, get_student_id
 from app.db.repository import Repository, SessionRecord
 from app.db.service import resolve_optional_session
 from app.llm.base import LLMChatOptions, LLMClient, LLMStreamDelta
+from app.llm.fallback import reset_fallback_context, set_fallback_context
 from app.llm.provider import get_llm_client
 from app.llm.reasoning import StreamingReasoningFilter
 from app.orchestration import ChatOrchestrator, PreparedTurn, get_chat_orchestrator
@@ -221,10 +222,18 @@ async def chat(
     # 与流式路由共用同一个方法，教法不可能走偏。
     prepared = await orchestrator.prepare(payload.message, session=session)
 
-    reply = await client.chat(
-        prepared.user_message,
-        options=LLMChatOptions(system_prompt=prepared.system_prompt),
+    # 兜底事件需要 session_id / request_id：经 contextvar 传给路由客户端，
+    # 不为此改动 LLMClient 的调用签名。
+    fallback_token = set_fallback_context(
+        session_id=session.id if session else None, request_id=request_id
     )
+    try:
+        reply = await client.chat(
+            prepared.user_message,
+            options=LLMChatOptions(system_prompt=prepared.system_prompt),
+        )
+    finally:
+        reset_fallback_context(fallback_token)
 
     # "后半段"：消息元数据 + 教学状态，同一个事务（失败即整体不生效）
     await orchestrator.save(
@@ -349,6 +358,12 @@ async def _stream_events(
     answer_parts: list[str] = []
     finish_reason: str | None = None
     reasoning_filter = StreamingReasoningFilter()
+
+    # 兜底事件需要 session_id / request_id（V0.7）：在生成器内设置——
+    # contextvar 按上下文传播，生成器恢复执行时读的仍是这里的值。
+    fallback_token = set_fallback_context(
+        session_id=session.id if session else None, request_id=request_id
+    )
 
     try:
         if prepared is None:

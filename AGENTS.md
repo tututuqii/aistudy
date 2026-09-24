@@ -477,6 +477,43 @@ prompts/                     各版本开发提示词，只读参考
   已知失败案例清单、V0.6 验收矩阵、范围核对）。V0.7 调优前先读它的
   "已知失败案例清单"。
 
+### Model Router 与云端 fallback（V0.7 起的约定）
+
+- **路由与执行分两层**：`app/llm/router.py` 的 `ModelRouter.route(task)` 是**纯函数**
+  （输出 LOCAL / CLOUD / LOCAL_THEN_CLOUD + 原因码，逐格测试）；真正的执行在
+  `app/llm/fallback.py` 的 `RoutingLLMClient`。改路由规则必须同步改
+  `tests/test_llm_router.py` 的期望表。
+- **云端关闭 = 裸本地客户端**：`cloud_ready`（开关 + 密钥）为假时 `get_llm_client`
+  返回不带任何包装的 `LocalLLMClient`，行为与 V0.6 一字不差。不要"为了统一"
+  给它套一层空壳路由——行为漂移会被接口测试抓出来。
+- **能力必须显式声明**：`LLMClient.supports_vision` 默认 `False`；本地为 `True`
+  （mmproj 已绑定），云端只有在配置了 `CLOUD_VISION_MODEL` 时才是 `True`。
+  Model Router 据此把带图任务钉在本地——**把图片发给不支持视觉的模型是
+  spec 红线**（`LLMCapabilityMismatchError` 是防御性兜底，不是正常路径）。
+- **循环保护靠结构**：本地 → 云端是单向链，一次请求最多兜底一次；
+  云端自身的重试由 `CLOUD_MAX_RETRIES` 限定（只针对超时 / 5xx / 连接失败，
+  空回答与非法 JSON 不重试）。不要引入"云端失败再回本地"的双向回退。
+- **流式兜底只允许发生在首个增量之前**：已经吐过正文再失败，换云端会把
+  半截回答重讲一遍——此时如实上抛（`test_stream_local_failure_after_deltas_propagates`）。
+- **每日上限**：`DailyCallCounter` 在进程内存里（重启清零，已在文档说明）；
+  本地失败 + 配额耗尽的错误必须**同时说清两件事**（本地失败了、云端也没额度了），
+  只报其一会误导学生重试。
+- **兜底事件记录**：时间 / session_id / 原因码 / 本地是否失败 / provider / 模型
+  （`FallbackEvent`）。session_id 由路由层经 `set_fallback_context()` 塞进
+  contextvar——不要为此改 `LLMClient` 的调用签名。日志与事件**不得**包含
+  密钥、图片原始数据或思考内容。
+- **云端请求体不带 Qwen 专用字段**（`chat_template_kwargs` / `reasoning_effort`）；
+  非思考约束在云端靠**响应侧过滤**（`strip_reasoning` + 流式过滤器）保证。
+- **视觉兜底分两层**：硬失败（连不上/超时）在 `RoutingLLMClient`；
+  "识别成功但没认出题/置信度低"在 `FallbackVisionExtractor`（换云端再试，
+  留更好的结果，云端失败时保留本地结果不抛错）。两层职责不要混。
+- **跨请求共享客户端实例是测试坑**：`get_llm_client` 的请求级 teardown 会
+  aclose 它持有的云端客户端——测试里若把同一个 Mock 实例喂给多个请求，
+  第二个请求就会撞上 "client has been closed"。覆盖 `get_cloud_client`
+  时用**生成器覆盖**（每请求新实例），与生产生命周期一致。
+- `LOCAL_LLM_BASE_URL` 指向 127.0.0.1，本地客户端因此 **`trust_env=False`**
+  （永不走系统代理），否则代理环境会把"服务没启动"变成诡异的 502。
+
 ## 常用命令
 
 本机已系统级安装 Python 3.13.15（`C:\Program Files\Python313`）与 Git 2.55.0.5，

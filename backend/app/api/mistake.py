@@ -56,7 +56,9 @@ from app.db.errors import SessionForbiddenError, SessionNotFoundError
 from app.db.repository import Repository, SessionRecord
 from app.db.service import resolve_session
 from app.llm.base import LLMChatOptions, LLMClient
-from app.llm.provider import get_llm_client
+from app.llm.cloud import CloudLLMClient
+from app.llm.fallback import reset_fallback_context, set_fallback_context
+from app.llm.provider import get_cloud_client, get_llm_client
 from app.mistake.errors import (
     MistakeStageError,
     MistakeWorkflowForbiddenError,
@@ -114,16 +116,21 @@ def get_image_store(settings: Settings = Depends(get_app_settings)) -> ImageStor
 def get_vision_extractor(
     client: LLMClient = Depends(get_llm_client),
     settings: Settings = Depends(get_app_settings),
+    cloud_client: CloudLLMClient | None = Depends(get_cloud_client),
 ) -> VisionExtractor:
     """视觉提取器。
 
     `VISION_ENABLED=false` 时装配的是 `UnavailableVisionExtractor`——
     它同样满足契约，只是每次识别都返回"需要重新上传或人工确认"的明确状态。
+
+    `cloud_client` 是**直连云端**的客户端（V0.7）：配置了云端视觉模型时，
+    本地识别"没认出题"或"置信度低"会换云端再试一次（取更好的结果）。
     """
     return build_vision_extractor(
         client,
         enabled=settings.vision_enabled,
         low_confidence_threshold=settings.vision_low_confidence_threshold,
+        cloud_client=cloud_client,
     )
 
 
@@ -573,10 +580,15 @@ async def mistake_turn(
         question_type=MISTAKE_QUESTION_TYPE,
         problem_context=_problem_context(workflow),
     )
-    reply = await client.chat(
-        prepared.user_message,
-        options=LLMChatOptions(system_prompt=prepared.system_prompt),
-    )
+    # 兜底事件带上 session_id / request_id（V0.7 的 fallback 日志要求）
+    fallback_token = set_fallback_context(session_id=session.id, request_id=request_id)
+    try:
+        reply = await client.chat(
+            prepared.user_message,
+            options=LLMChatOptions(system_prompt=prepared.system_prompt),
+        )
+    finally:
+        reset_fallback_context(fallback_token)
     await orchestrator.save(
         prepared,
         answer=reply.reply,

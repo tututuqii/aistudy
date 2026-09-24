@@ -20,6 +20,9 @@ class HealthResponse(BaseModel):
     status: str = Field(description="服务状态，正常时为 ok")
     version: str = Field(description="后端版本号")
     service: str = Field(description="服务标识")
+    cloud_ready: bool = Field(
+        description="云端兜底是否已启用（开关 + 密钥都就绪）；与本地可用性无关"
+    )
 
 
 @router.get(
@@ -33,4 +36,5 @@ async def health(settings: Settings = Depends(get_settings)) -> HealthResponse:
         status="ok",
         version=settings.app_version,
         service="ai-study-companion",
+        cloud_ready=settings.cloud_ready,
     )

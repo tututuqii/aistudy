@@ -108,6 +108,11 @@ class LLMClient(ABC):
     #: 当前实际使用的模型名，用于 SSE 的 `meta` 事件
     model_name: str = ""
 
+    #: **能力声明**：该客户端能否接收图片（V0.7）。Model Router 依据它
+    #: 决定带图任务允许谁处理——"不能把图片发给不支持视觉的模型"是
+    #: spec 的硬要求，声明必须显式，不许调用方去猜。
+    supports_vision: bool = False
+
     @abstractmethod
     async def chat(
         self, message: str, *, options: LLMChatOptions | None = None

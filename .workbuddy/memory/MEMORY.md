@@ -1,15 +1,14 @@
 # AI 学习伴侣 —— 项目长期记忆
 
 **用户**：途七（Git 已自行配置好 user.name / user.email）
-**仓库根**：`D:\AIstudy\project`　**当前版本**：V0.6.8（冻结版已实现 + 三层验证通过，未提交）
-**已提交**：`0ac87db`→`717b7a8`(v0.2.0)→`c486174`(v0.3.0)→`a533529`(v0.4.0)→`c9235e0`(v0.5.0)
-**未提交**：V0.6.1~V0.6.8 八个子版本（用户明说"先不提交"，**全部叠在同一个工作区**，提交时要决定分几个 commit）
+**仓库根**：`D:\AIstudy\project`　**当前版本**：V0.7.0（Model Router 与云端 fallback 已实现，未提交；V0.6 已提交为 `8f5f134`，信息含"未手动验证版本"）
+**已提交**：`0ac87db`→`717b7a8`(v0.2.0)→`c486174`(v0.3.0)→`a533529`(v0.4.0)→`c9235e0`(v0.5.0)→`8f5f134`(V0.6.1~V0.6.8)
+**未提交**：V0.7.0（等用户验收后再提交）
 **版本号唯一来源**：`backend/app/__init__.py` 的 `__version__`（config.py 引用它；升版只改这一处）
 **提示词**：`D:\prompts\deepseek-v4.1-flash\`（`00_GLOBAL.md` 是总纲；V0.6 被拆成 V0.6.1~V0.6.8）
-**下一步**：V0.7（Model Router 与云端 fallback）。
-  用户明确说过每版做完即停，**等他发话**。
-**冻结基线**：确定性测试 2012 项全绿；真实模型质量测试 12/12（`real_model` 标记，默认跳过）。
-  交付物文档：`docs/V0.6-验收矩阵.md`（含已知失败案例清单，V0.7 调优前必读）。
+**下一步**：V0.8（Guard 安全层）。用户明确说过每版做完即停，**等他发话**。
+**冻结基线**：确定性测试 2093 项全绿；真实模型质量测试 12/12（`real_model` 标记，默认跳过）。
+  交付物文档：`docs/V0.6-验收矩阵.md`（含已知失败案例清单，调优前必读）。
 
 ## 铁律（来自 00_GLOBAL.md）
 - 增量开发，不得改写成新项目；不得删现有有效功能；不得擅自改公开 API。
@@ -242,6 +241,20 @@
     测试断言必须用 `.get()`，不能 `payload["image"] is None`（KeyError）。
   - 人工图片测试集：`tests/data/mistake_images/`（5 张）+ 清单 JSON；
     `test_mistake_cases.py` 只做**自洽检查**，不调模型。
+- **Model Router 与云端 fallback（V0.7）**：
+  - 路由与执行分两层：`router.py` 纯函数决策（LOCAL/CLOUD/LOCAL_THEN_CLOUD +
+    原因码）；`fallback.py` 的 `RoutingLLMClient` 执行（本地失败换云端、
+    **一次请求最多兜底一次**、流式只在首个增量前兜底、每日上限内存计数）。
+  - **云端关闭 = 裸本地客户端**（V0.6 行为一字不差，不要套空壳路由）。
+  - **能力显式声明**：`LLMClient.supports_vision` 默认 False；云端没配
+    `CLOUD_VISION_MODEL` 时带图任务钉死本地（把图发给不支持视觉的模型是红线）。
+  - 云端请求体**不带 Qwen 专用字段**；非思考靠响应侧过滤。
+  - 配置：CLOUD_ENABLED / CLOUD_MODEL / CLOUD_VISION_MODEL / CLOUD_MAX_RETRIES /
+    CLOUD_DAILY_CALL_LIMIT / LOCAL_LLM_ENABLED；health 多了 cloud_ready。
+  - 兜底事件 session_id 走 contextvar `set_fallback_context`（不改调用签名）。
+  - **本地客户端 `trust_env=False`**（127.0.0.1 不走代理）。
+  - 测试坑：跨请求共享云端 Mock 会被请求级 teardown aclose（用生成器覆盖，
+    每请求新实例）；sse mock 帧必须有 `data:` 前缀。
 - **教学冻结与测试分层（V0.6.8）**：`pytest.ini` 注册 `real_model` 标记 +
   `conftest.py` 默认跳过；真实模型质量测试在 `test_real_model_quality.py`
   （每次调用**新建并关闭** LocalLLMClient——连接池绑定事件循环，跨
