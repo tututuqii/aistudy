@@ -36,12 +36,33 @@ from fastapi import APIRouter, Depends, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field, field_validator
 
+from app.core.config import Settings
 from app.core.errors import AppError
 from app.core.logging import get_logger
 from app.core.sse import SSE_MEDIA_TYPE, sse_event
-from app.db.deps import get_repository, get_student_id
+from app.db.deps import get_app_settings, get_repository, get_student_id
 from app.db.repository import Repository, SessionRecord
 from app.db.service import resolve_optional_session
+from app.guard import (
+    GUARD_NOTICE_TEXT,
+    GuardBlockedError,
+    GuardVerdict,
+    InputGuard,
+    OutputGuard,
+    get_input_guard,
+    get_output_guard,
+    guarded_chat,
+)
+from app.guard.taxonomy import (
+    REASON_ANSWER_LEAK,
+    REASON_SYSTEM_PROMPT_LEAK,
+    REASON_THINK_LEAK,
+)
+
+#: 流式输出里可以**就地截断改写**的原因码（BLOCK 类在上面已直接拒绝）
+_STREAM_REWRITE_REASONS = frozenset(
+    {REASON_ANSWER_LEAK, REASON_THINK_LEAK, REASON_SYSTEM_PROMPT_LEAK}
+)
 from app.llm.base import LLMChatOptions, LLMClient, LLMStreamDelta
 from app.llm.fallback import reset_fallback_context, set_fallback_context
 from app.llm.provider import get_llm_client
@@ -143,6 +164,13 @@ class ChatResponse(BaseModel):
         default=None,
         description="教学决策调试元数据；仅 TEACHING_DEBUG=true 时返回",
     )
+    guard: dict[str, object] | None = Field(
+        default=None,
+        description=(
+            "护栏元数据（V0.8）：回答被改写过时携带 "
+            "{action, verdict, rewrites, reason_codes}；正常放行为 null"
+        ),
+    )
 
 
 def _debug_payload(prepared: PreparedTurn, debug: bool) -> TeachingDebugResponse | None:
@@ -211,8 +239,26 @@ async def chat(
     repository: Repository = Depends(get_repository),
     student_id: str = Depends(get_student_id),
     orchestrator: ChatOrchestrator = Depends(get_chat_orchestrator),
+    input_guard: InputGuard = Depends(get_input_guard),
+    output_guard: OutputGuard = Depends(get_output_guard),
+    settings: Settings = Depends(get_app_settings),
 ) -> ChatResponse:
     request_id = getattr(request.state, "request_id", "") or "-"
+
+    # Input Guard（V0.8）：进编排之前先把输入过一遍安全护栏。
+    if settings.guard_enabled:
+        report = input_guard.evaluate(payload.message)
+        if report.verdict is GuardVerdict.BLOCK:
+            logger.warning(
+                "输入被护栏拒绝 | request_id=%s | reason_codes=%s",
+                request_id,
+                [f.reason_code for f in report.findings],
+            )
+            raise GuardBlockedError(
+                "这条消息不能处理，请换个方式提问",
+                details={"reason_codes": [f.reason_code for f in report.findings]},
+            )
+
     # 先校验学习记录：不合法时直接返回 404 / 403 / 409，不用白跑一次模型
     session = await asyncio.to_thread(
         resolve_optional_session, repository, payload.session_id, student_id
@@ -228,10 +274,24 @@ async def chat(
         session_id=session.id if session else None, request_id=request_id
     )
     try:
-        reply = await client.chat(
-            prepared.user_message,
-            options=LLMChatOptions(system_prompt=prepared.system_prompt),
-        )
+        if settings.guard_enabled:
+            # Output Guard（V0.8）：回答不合规时优先改写（重新生成，次数有限）
+            outcome = await guarded_chat(
+                client,
+                output_guard,
+                user_message=prepared.user_message,
+                options=LLMChatOptions(system_prompt=prepared.system_prompt),
+                allow_final_answer=prepared.decision.allow_final_answer,
+                max_rewrites=settings.guard_max_rewrites,
+            )
+            reply = outcome.reply
+            guard_meta = outcome.to_meta()
+        else:
+            reply = await client.chat(
+                prepared.user_message,
+                options=LLMChatOptions(system_prompt=prepared.system_prompt),
+            )
+            guard_meta = None
     finally:
         reset_fallback_context(fallback_token)
 
@@ -247,6 +307,7 @@ async def chat(
         provider=reply.provider,
         model=reply.model,
         teaching=_debug_payload(prepared, orchestrator.debug),
+        guard=guard_meta,
     )
 
 
@@ -290,8 +351,26 @@ async def chat_stream(
     repository: Repository = Depends(get_repository),
     student_id: str = Depends(get_student_id),
     orchestrator: ChatOrchestrator = Depends(get_chat_orchestrator),
+    input_guard: InputGuard = Depends(get_input_guard),
+    output_guard: OutputGuard = Depends(get_output_guard),
+    settings: Settings = Depends(get_app_settings),
 ) -> StreamingResponse:
     request_id = getattr(request.state, "request_id", "") or "-"
+
+    # Input Guard（V0.8）：流也一样，进编排之前先过输入护栏。
+    if settings.guard_enabled:
+        report = input_guard.evaluate(payload.message)
+        if report.verdict is GuardVerdict.BLOCK:
+            logger.warning(
+                "输入被护栏拒绝（流式）| request_id=%s | reason_codes=%s",
+                request_id,
+                [f.reason_code for f in report.findings],
+            )
+            raise GuardBlockedError(
+                "这条消息不能处理，请换个方式提问",
+                details={"reason_codes": [f.reason_code for f in report.findings]},
+            )
+
     # 在返回 StreamingResponse 之前校验：这样 session 的三种错误可以走正常的
     # HTTP 状态码，前端拿到的是结构化 JSON 而不是一条 SSE error 事件。
     session = await asyncio.to_thread(
@@ -308,6 +387,11 @@ async def chat_stream(
             session=session,
             prepared=prepared,
             orchestrator=orchestrator,
+            output_guard=output_guard,
+            allow_final_answer=(
+                prepared.decision.allow_final_answer if prepared else True
+            ),
+            guard_enabled=settings.guard_enabled,
         ),
         media_type=SSE_MEDIA_TYPE,
         headers=dict(SSE_HEADERS),
@@ -323,6 +407,9 @@ async def _stream_events(
     session: SessionRecord | None = None,
     prepared: PreparedTurn | None = None,
     orchestrator: ChatOrchestrator | None = None,
+    output_guard: OutputGuard | None = None,
+    allow_final_answer: bool = True,
+    guard_enabled: bool = False,
 ) -> AsyncIterator[str]:
     """把模型客户端的增量流翻译成 SSE 事件流。
 
@@ -358,6 +445,7 @@ async def _stream_events(
     answer_parts: list[str] = []
     finish_reason: str | None = None
     reasoning_filter = StreamingReasoningFilter()
+    guard_rewrite: dict[str, object] | None = None
 
     # 兜底事件需要 session_id / request_id（V0.7）：在生成器内设置——
     # contextvar 按上下文传播，生成器恢复执行时读的仍是这里的值。
@@ -404,8 +492,63 @@ async def _stream_events(
             if current.text:
                 safe = reasoning_filter.feed(current.text)
                 if safe:
-                    emitted_chars += len(safe)
                     answer_parts.append(safe)
+                    if guard_enabled and output_guard is not None:
+                        # Output Guard（V0.8）：对**累计**文本评估——
+                        # 泄露标记可能跨增量拼出来（"答案"在一帧、": 5"在下一帧）。
+                        accumulated = "".join(answer_parts)
+                        output_report = output_guard.evaluate(
+                            accumulated, allow_final_answer=allow_final_answer
+                        )
+                        if output_report.verdict is GuardVerdict.BLOCK:
+                            logger.warning(
+                                "输出被护栏拒绝（流式）| request_id=%s | reason_codes=%s",
+                                request_id,
+                                [f.reason_code for f in output_report.findings],
+                            )
+                            yield sse_event(
+                                "error",
+                                {
+                                    "code": "guard_blocked",
+                                    "message": "这条回答包含不适合展示的内容，已被拒绝",
+                                    "details": {
+                                        "reason_codes": [
+                                            f.reason_code
+                                            for f in output_report.findings
+                                        ]
+                                    },
+                                    "request_id": request_id,
+                                },
+                            )
+                            return
+                        if output_report.verdict is GuardVerdict.REWRITE:
+                            # 改写 = 就地截断到泄露点 + 固定提示。
+                            # 前端收到 `replace: true` 的 delta 会**替换**已累积的
+                            # 正文（而不是追加），屏幕上的泄露内容被安全版本覆盖。
+                            rewrite_findings = [
+                                f
+                                for f in output_report.findings
+                                if f.reason_code in _STREAM_REWRITE_REASONS
+                            ]
+                            cut = min(f.start for f in rewrite_findings)
+                            rewritten = accumulated[:cut] + GUARD_NOTICE_TEXT
+                            answer_parts.clear()
+                            answer_parts.append(rewritten)
+                            guard_rewrite = {
+                                "action": "output",
+                                "verdict": "REWRITE",
+                                "reason_code": rewrite_findings[0].reason_code,
+                            }
+                            logger.warning(
+                                "输出护栏就地改写（流式）| request_id=%s | reason=%s",
+                                request_id,
+                                rewrite_findings[0].reason_code,
+                            )
+                            yield sse_event(
+                                "delta", {"text": rewritten, "replace": True}
+                            )
+                            break
+                    emitted_chars += len(safe)
                     yield sse_event("delta", {"text": safe})
             current = None
 
@@ -529,11 +672,12 @@ async def _stream_events(
         emitted_chars,
         finish_reason,
     )
-    yield sse_event(
-        "done",
-        {
-            "chars": emitted_chars,
-            "finish_reason": finish_reason,
-            "elapsed_ms": int((time.perf_counter() - started) * 1000),
-        },
-    )
+    done_payload: dict[str, object] = {
+        "chars": sum(len(part) for part in answer_parts),
+        "finish_reason": finish_reason,
+        "elapsed_ms": int((time.perf_counter() - started) * 1000),
+    }
+    if guard_rewrite is not None:
+        # 前端据此显示"回答被安全护栏改写"的明确提示（V0.8 验收项）
+        done_payload["guard"] = guard_rewrite
+    yield sse_event("done", done_payload)

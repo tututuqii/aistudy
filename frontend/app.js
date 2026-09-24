@@ -1570,6 +1570,7 @@
 
     var bubble = createBubble('assistant');
     var raw = '';
+    var guardNotice = '';
     var sawDelta = false;
     var sawDone = false;
     var finishReason = null;
@@ -1628,7 +1629,12 @@
       await consumeStream(response.body, function (name, payload) {
         if (name === 'delta') {
           if (typeof payload.text === 'string' && payload.text) {
-            raw += payload.text;
+            if (payload.replace) {
+              // V0.8 输出护栏的"就地改写"：用安全版本**替换**已累积的正文
+              raw = payload.text;
+            } else {
+              raw += payload.text;
+            }
             sawDelta = true;
             scheduleRender();
           }
@@ -1637,6 +1643,12 @@
         if (name === 'done') {
           sawDone = true;
           finishReason = payload.finish_reason || null;
+          if (payload.guard && payload.guard.action === 'output') {
+            guardNotice =
+              payload.guard.verdict === 'REWRITE'
+                ? '这条回答触及了教学约束，已被安全护栏改写。'
+                : '这条回答被安全护栏拦截了。';
+          }
           return;
         }
         if (name === 'error') {
@@ -1655,7 +1667,9 @@
 
       finished = true;
       bubble.body.innerHTML = raw ? markdown.render(raw) : '';
-      if (finishReason === 'length') {
+      if (guardNotice) {
+        appendNotice(bubble.wrapper, guardNotice, 'warn');
+      } else if (finishReason === 'length') {
         appendNotice(bubble.wrapper, '回答到长度上限被截断了，可以让我接着讲。');
       } else if (!sawDelta) {
         appendNotice(bubble.wrapper, '模型这次没有给出内容，请再发一次。', 'warn');

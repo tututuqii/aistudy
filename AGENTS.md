@@ -514,6 +514,26 @@ prompts/                     各版本开发提示词，只读参考
 - `LOCAL_LLM_BASE_URL` 指向 127.0.0.1，本地客户端因此 **`trust_env=False`**
   （永不走系统代理），否则代理环境会把"服务没启动"变成诡异的 502。
 
+### Guard 安全层（V0.8 起的约定）
+
+- **Guard 只在本包**：模式与判定全部在 `app/guard/`（`input.py` / `output.py` /
+  `pipeline.py`），路由层只做两次调用（输入评估 + `guarded_chat` / 流式逐段评估）。
+  **不许在路由或编排里散落字符串判断**，也不许把安全拦截混进 Teaching Engine。
+- **结果三值**：ALLOW / REWRITE / BLOCK。答案意外泄露优先 REWRITE；
+  明确危险 / 成人 / 敏感配置泄露 / 注入成功 → BLOCK。
+- **REWRITE 是重新生成**（批量）：最多 `GUARD_MAX_REWRITES` 次，复检仍不过抛
+  `guard_rewrite_exhausted`（503）。**流式的改写是就地截断**（`replace` delta +
+  `done.guard`），不要在流式里做重新生成——半截回答无法安全重放。
+- **误杀防线**：模式按"诉求"匹配而不是名词；青春期 / 生物 / 学科词汇不在
+  危险或成人清单里。改模式表必须同步改 `test_guard_input.py` /
+  `test_guard_output.py` 里的正反例。
+- **日志纪律**：findings 只记类别、原因码、位置（`GuardFinding` 没有原文字段）；
+  错误响应**不回显命中原文**。密钥、图片、思考内容一概不落日志。
+- **AppError 子类覆写 `__init__`** 的老规矩对 `GuardBlockedError` /
+  `GuardRewriteExhaustedError` 同样适用（V0.8 差点又踩一次）。
+- 开关：`GUARD_ENABLED`（false = 完全放行，仅对照测试用）、
+  `GUARD_MAX_REWRITES`。
+
 ## 常用命令
 
 本机已系统级安装 Python 3.13.15（`C:\Program Files\Python313`）与 Git 2.55.0.5，

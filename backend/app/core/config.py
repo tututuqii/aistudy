@@ -86,6 +86,12 @@ class Settings(BaseSettings):
     #（验收项"关闭本地模型后自动使用 cloud"）。
     local_llm_enabled: bool = True
 
+    # --- Guard 安全层（V0.8） ------------------------------------------------
+    # 输入/输出护栏总开关：false 时完全放行（用于对照测试；生产保持 true）。
+    guard_enabled: bool = True
+    # 输出护栏 REWRITE（重新生成）的最大次数；仍不过就返回安全错误。
+    guard_max_rewrites: int = Field(default=1, ge=0, le=3)
+
     # --- 教学调试元数据（V0.6.6） ------------------------------------------
     # 打开后，聊天响应会额外带一段教学决策元数据（策略 / 提示等级 / 是否允许
     # 最终答案 / 原因码），供开发与人工验收核对。

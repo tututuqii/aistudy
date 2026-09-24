@@ -1,13 +1,13 @@
 # AI 学习伴侣 —— 项目长期记忆
 
 **用户**：途七（Git 已自行配置好 user.name / user.email）
-**仓库根**：`D:\AIstudy\project`　**当前版本**：V0.7.0（Model Router 与云端 fallback 已实现，未提交；V0.6 已提交为 `8f5f134`，信息含"未手动验证版本"）
-**已提交**：`0ac87db`→`717b7a8`(v0.2.0)→`c486174`(v0.3.0)→`a533529`(v0.4.0)→`c9235e0`(v0.5.0)→`8f5f134`(V0.6.1~V0.6.8)
-**未提交**：V0.7.0（等用户验收后再提交）
+**仓库根**：`D:\AIstudy\project`　**当前版本**：V0.8.0（Guard 安全层已实现，未提交；V0.7 已提交为 `a52ebd6`，信息含"未人工审查版"）
+**已提交**：`0ac87db`→`717b7a8`(v0.2.0)→`c486174`(v0.3.0)→`a533529`(v0.4.0)→`c9235e0`(v0.5.0)→`8f5f134`(V0.6.1~V0.6.8)→`a52ebd6`(V0.7)
+**未提交**：V0.8.0（等用户验收后再提交）
 **版本号唯一来源**：`backend/app/__init__.py` 的 `__version__`（config.py 引用它；升版只改这一处）
 **提示词**：`D:\prompts\deepseek-v4.1-flash\`（`00_GLOBAL.md` 是总纲；V0.6 被拆成 V0.6.1~V0.6.8）
-**下一步**：V0.8（Guard 安全层）。用户明确说过每版做完即停，**等他发话**。
-**冻结基线**：确定性测试 2093 项全绿；真实模型质量测试 12/12（`real_model` 标记，默认跳过）。
+**下一步**：V0.9。用户明确说过每版做完即停，**等他发话**。
+**冻结基线**：确定性测试 2171 项全绿；真实模型质量测试 12/12（`real_model` 标记，默认跳过）。
   交付物文档：`docs/V0.6-验收矩阵.md`（含已知失败案例清单，调优前必读）。
 
 ## 铁律（来自 00_GLOBAL.md）
@@ -255,6 +255,20 @@
   - **本地客户端 `trust_env=False`**（127.0.0.1 不走代理）。
   - 测试坑：跨请求共享云端 Mock 会被请求级 teardown aclose（用生成器覆盖，
     每请求新实例）；sse mock 帧必须有 `data:` 前缀。
+- **Guard 安全层（V0.8）**：
+  - 包在 `app/guard/`，接线只在路由边界（chat 两端点 + 错题 turns）；
+    **不许在路由/编排散落字符串判断，不许混进 Teaching Engine**。
+  - 三值 ALLOW/REWRITE/BLOCK：泄露答案/思考/系统提示 → REWRITE；
+    成人/危险/配置泄露/注入成功 → BLOCK；输入侧只有 ALLOW/BLOCK。
+  - REWRITE 双语义：批量=重新生成（GUARD_MAX_REWRITES 次，失败抛
+    guard_rewrite_exhausted 503）；流式=就地截断（`replace:true` delta +
+    `done.guard`，前端显示改写提示）。
+  - 模式按"诉求"匹配：青春期/生物/学科词不进危险清单（不许误杀）；
+    answer_leak 只在 `allow_final_answer=False` 时启用，只认"最终答案"形状
+    （不含 3x=15 中间步骤）。
+  - GuardFinding 不存原文；错误响应不回显命中内容（防教学触发法）。
+  - **AppError 子类覆写 __init__ 的坑第三次出现**（guard/errors.py）——
+    任何新错误类都要转发 code/status_code。
 - **教学冻结与测试分层（V0.6.8）**：`pytest.ini` 注册 `real_model` 标记 +
   `conftest.py` 默认跳过；真实模型质量测试在 `test_real_model_quality.py`
   （每次调用**新建并关闭** LocalLLMClient——连接池绑定事件循环，跨

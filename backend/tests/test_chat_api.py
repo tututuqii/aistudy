@@ -100,14 +100,19 @@ def test_chat_returns_reply_provider_and_model(
     assert "1+1=?" in fake.received[-1]
 
 
-def test_chat_response_exposes_exactly_three_fields(
+def test_chat_response_exposes_exactly_the_contract_fields(
     client: TestClient, install_fake_client
 ) -> None:
+    """响应结构冻结：正文 + 来源 + 护栏元数据（teaching 关闭时省略）。
+
+    结构稳定性守卫的真正目的是「思考内容不得出现在任何字段里」——
+    字段清单随版本演进（V0.8 加了 guard），但 `reasoning_content` 永远不许出现。
+    """
     install_fake_client(FakeLLMClient())
 
     payload = client.post("/api/chat", json={"message": "hi"}).json()
 
-    assert set(payload.keys()) == {"reply", "provider", "model"}
+    assert set(payload.keys()) == {"reply", "provider", "model", "guard"}
     assert "reasoning_content" not in payload
 
 
@@ -242,7 +247,7 @@ def test_teaching_debug_metadata_is_returned_when_enabled(
 
         payload = debug_client.post("/api/chat", json={"message": "3x+5=20 怎么做"}).json()
 
-    assert set(payload) == {"reply", "provider", "model", "teaching"}
+    assert set(payload) == {"reply", "provider", "model", "teaching", "guard"}
     teaching = payload["teaching"]
     for key in (
         "strategy",
@@ -287,10 +292,10 @@ def test_teaching_debug_metadata_falls_back_to_general_for_unclear_questions(
 def test_teaching_debug_metadata_is_hidden_by_default(
     client: TestClient, install_fake_client
 ) -> None:
-    """学生正式 UI 默认拿不到调试元数据（响应结构与 V0.5 逐一相同）。"""
+    """学生正式 UI 默认拿不到调试元数据（teaching 字段整个省略）。"""
     install_fake_client(FakeLLMClient())
 
     payload = client.post("/api/chat", json={"message": "hi"}).json()
 
     assert "teaching" not in payload
-    assert set(payload) == {"reply", "provider", "model"}
+    assert set(payload) == {"reply", "provider", "model", "guard"}

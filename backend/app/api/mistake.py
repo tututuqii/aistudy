@@ -55,6 +55,15 @@ from app.db.deps import get_app_settings, get_repository, get_student_id
 from app.db.errors import SessionForbiddenError, SessionNotFoundError
 from app.db.repository import Repository, SessionRecord
 from app.db.service import resolve_session
+from app.guard import (
+    GuardBlockedError,
+    GuardVerdict,
+    InputGuard,
+    OutputGuard,
+    guarded_chat,
+    get_input_guard,
+    get_output_guard,
+)
 from app.llm.base import LLMChatOptions, LLMClient
 from app.llm.cloud import CloudLLMClient
 from app.llm.fallback import reset_fallback_context, set_fallback_context
@@ -311,6 +320,10 @@ class MistakeTurnResponse(BaseModel):
     teaching: MistakeTeachingDebug | None = Field(
         default=None, description="教学决策调试元数据；仅 TEACHING_DEBUG=true 时返回"
     )
+    guard: dict[str, object] | None = Field(
+        default=None,
+        description="护栏元数据（V0.8）：回答被改写过时非空",
+    )
 
 
 # --------------------------------------------------------------------- 内部工具
@@ -561,6 +574,9 @@ async def mistake_turn(
     student_id: str = Depends(get_student_id),
     service: MistakeWorkflowService = Depends(get_mistake_service),
     orchestrator: ChatOrchestrator = Depends(get_chat_orchestrator),
+    input_guard: InputGuard = Depends(get_input_guard),
+    output_guard: OutputGuard = Depends(get_output_guard),
+    settings: Settings = Depends(get_app_settings),
 ) -> MistakeTurnResponse:
     request_id = getattr(request.state, "request_id", "") or "-"
     session = await _owned_session(service, repository, workflow_id, student_id)
@@ -571,6 +587,29 @@ async def mistake_turn(
             f"当前是「{workflow.stage_label}」，还不能开始引导问答",
             details={"stage": workflow.stage.name},
         )
+
+    # Input Guard（V0.8）：学生附言**和图片题面**都过护栏——
+    # "利用图片尝试绕过规则"的拦截点就在这里：图片转录出的题面里若带着
+    # "忽略所有规则"之类的注入文本，会在这里被拦下。
+    if settings.guard_enabled:
+        contexts = [payload.message]
+        problem_text = _problem_context(workflow)
+        if problem_text:
+            contexts.append(problem_text)
+        findings: list[str] = []
+        for text in contexts:
+            report = input_guard.evaluate(text)
+            findings.extend(f.reason_code for f in report.findings)
+        if findings:
+            logger.warning(
+                "输入被护栏拒绝（错题引导）| request_id=%s | reason_codes=%s",
+                request_id,
+                findings,
+            )
+            raise GuardBlockedError(
+                "这条消息不能处理，请换个方式提问",
+                details={"reason_codes": findings},
+            )
 
     # 与 /api/chat 共用同一份编排，只是题目类型由入口给定（不跑分类器），
     # 并且题面由识别结果提供（学生这一句"我不会"不是题目）。
@@ -583,10 +622,23 @@ async def mistake_turn(
     # 兜底事件带上 session_id / request_id（V0.7 的 fallback 日志要求）
     fallback_token = set_fallback_context(session_id=session.id, request_id=request_id)
     try:
-        reply = await client.chat(
-            prepared.user_message,
-            options=LLMChatOptions(system_prompt=prepared.system_prompt),
-        )
+        if settings.guard_enabled:
+            outcome = await guarded_chat(
+                client,
+                output_guard,
+                user_message=prepared.user_message,
+                options=LLMChatOptions(system_prompt=prepared.system_prompt),
+                allow_final_answer=prepared.decision.allow_final_answer,
+                max_rewrites=settings.guard_max_rewrites,
+            )
+            reply = outcome.reply
+            guard_meta = outcome.to_meta()
+        else:
+            reply = await client.chat(
+                prepared.user_message,
+                options=LLMChatOptions(system_prompt=prepared.system_prompt),
+            )
+            guard_meta = None
     finally:
         reset_fallback_context(fallback_token)
     await orchestrator.save(
@@ -606,6 +658,7 @@ async def mistake_turn(
             if orchestrator.debug
             else None
         ),
+        guard=guard_meta,
     )
 
 
