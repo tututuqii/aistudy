@@ -26,7 +26,7 @@ from __future__ import annotations
 #: 当前期望的表结构版本，等于 MIGRATIONS 里最大的版本号
 #: v2 = V0.6.3 引入 `teaching_states`；v3 = V0.6.6 给 `messages` 加教学元数据列；
 #: v4 = V0.6.7 引入 `mistake_workflows`（图片错题分析）
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 
 #: 学生身份（V0.4 为「设备本地匿名标识」，不是登录账号）
 _TABLE_STUDENTS = """
@@ -231,6 +231,100 @@ TERMINAL_MISTAKE_STAGES: tuple[str, ...] = (
     MISTAKE_STAGE_ABANDONED,
 )
 
+#: 学习事件流水（V0.9）：画像的**唯一事实来源**。
+#:
+#: 为什么是一张流水表而不是几张统计表：统计口径会变（今天要"提示分布"，
+#: 明天可能要"按周看"），而事件是事实。所有 Dashboard 数字都由这张表
+#: **确定性聚合**出来，不让 LLM 参与，也不预存派生结果。
+#:
+#: 幂等靠 `dedup_key` 唯一约束 + `INSERT OR IGNORE`：一问一答只可能记一次
+#: （键里带助手消息 id / 工作流 id），所以重复的 SSE done、重放请求、
+#: 失败重试都不会把同一个学习行为记两遍。删除 Session 也不会导致重复统计——
+#: 事件随会话级联删除，重放同样的回合会因为消息 id 已经是新的而记成新事件，
+#: 不存在"把旧事件再算一次"的路径。
+#:
+#: `hint_level` / `success` 允许为空：不是每个学习行为都有提示等级或对错
+#: （比如一次普通提问）。聚合时缺失值走**明确的"未标注"桶**，不静默丢掉。
+_TABLE_LEARNING_EVENTS = """
+CREATE TABLE IF NOT EXISTS learning_events (
+    id              TEXT PRIMARY KEY,
+    student_id      TEXT NOT NULL,
+    session_id      TEXT REFERENCES sessions(id) ON DELETE CASCADE,
+    subject         TEXT,
+    knowledge_point TEXT,
+    event_type      TEXT NOT NULL,
+    hint_level      INTEGER,
+    success         INTEGER,
+    duration_ms     INTEGER NOT NULL DEFAULT 0,
+    dedup_key       TEXT NOT NULL,
+    created_at      TEXT NOT NULL
+)
+"""
+
+#: 事件表的核心索引：按学生 + 时间取数（Dashboard 的所有查询都是这个形状）。
+_INDEX_LEARNING_EVENTS_BY_STUDENT = """
+CREATE INDEX IF NOT EXISTS idx_learning_events_student
+    ON learning_events (student_id, created_at)
+"""
+
+#: 幂等键唯一索引：并发/重放写入时第二个 INSERT 会被 OR IGNORE 丢掉。
+_INDEX_LEARNING_EVENTS_DEDUP = """
+CREATE UNIQUE INDEX IF NOT EXISTS idx_learning_events_dedup
+    ON learning_events (dedup_key)
+"""
+
+#: 受控知识点词表（V0.9）：粒度 = 科目 × 题型。
+#:
+#: 为什么是这个粒度：在"不让 LLM 编造"的前提下，唯一确定性的知识点信号就是
+#: 分类器的（科目, 题型）。更细的知识点（"一元一次方程"）需要模型判断，
+#: 属于后续版本；这里先给出**诚实且可用**的粒度，并在 Dashboard 上写清楚。
+_TABLE_KNOWLEDGE_POINTS = """
+CREATE TABLE IF NOT EXISTS knowledge_points (
+    id         TEXT PRIMARY KEY,
+    name       TEXT NOT NULL,
+    subject    TEXT,
+    created_at TEXT NOT NULL
+)
+"""
+
+_INDEX_KNOWLEDGE_POINTS_BY_SUBJECT = """
+CREATE INDEX IF NOT EXISTS idx_knowledge_points_subject
+    ON knowledge_points (subject, name)
+"""
+
+#: 错题长期记录（V0.9）：一次错题分析在**订正阶段**留下的画像。
+#:
+#: 只存文字与判定，**不存图片**（spec 明确：不得直接保存不必要的原始图片作为
+#: 长期画像）。一次工作流最多一行（`workflow_id` 唯一）；订正结果在 solution
+#: 阶段回填，回填是 `WHERE final_correct IS NULL` 的幂等更新。
+_TABLE_MISTAKES = """
+CREATE TABLE IF NOT EXISTS mistakes (
+    id              TEXT PRIMARY KEY,
+    workflow_id     TEXT NOT NULL,
+    student_id      TEXT NOT NULL,
+    session_id      TEXT,
+    subject         TEXT,
+    knowledge_point TEXT,
+    error_type      TEXT,
+    question_text   TEXT,
+    hint_level      INTEGER,
+    final_correct   INTEGER,
+    created_at      TEXT NOT NULL,
+    updated_at      TEXT NOT NULL
+)
+"""
+
+_INDEX_MISTAKES_BY_STUDENT = """
+CREATE INDEX IF NOT EXISTS idx_mistakes_student
+    ON mistakes (student_id, knowledge_point, error_type)
+"""
+
+#: 一次工作流一行：重复确认不会写第二行（配合 INSERT OR IGNORE）。
+_INDEX_MISTAKES_BY_WORKFLOW = """
+CREATE UNIQUE INDEX IF NOT EXISTS idx_mistakes_workflow
+    ON mistakes (workflow_id)
+"""
+
 #: 迁移清单：(目标版本号, 该版本的语句)。版本号必须从 1 开始连续递增。
 MIGRATIONS: tuple[tuple[int, tuple[str, ...]], ...] = (
     (
@@ -262,6 +356,19 @@ MIGRATIONS: tuple[tuple[int, tuple[str, ...]], ...] = (
             _INDEX_MISTAKE_WORKFLOWS_BY_SESSION,
         ),
     ),
+    (
+        5,
+        (
+            _TABLE_LEARNING_EVENTS,
+            _INDEX_LEARNING_EVENTS_BY_STUDENT,
+            _INDEX_LEARNING_EVENTS_DEDUP,
+            _TABLE_KNOWLEDGE_POINTS,
+            _INDEX_KNOWLEDGE_POINTS_BY_SUBJECT,
+            _TABLE_MISTAKES,
+            _INDEX_MISTAKES_BY_STUDENT,
+            _INDEX_MISTAKES_BY_WORKFLOW,
+        ),
+    ),
 )
 
 #: 全部业务表，供自检、迁移诊断与测试使用
@@ -271,6 +378,27 @@ TABLES: tuple[str, ...] = (
     "messages",
     "teaching_states",
     "mistake_workflows",
+    "knowledge_points",
+    "learning_events",
+    "mistakes",
+)
+
+#: 学习事件类型取值（V0.9）。
+#:
+#: 与 `app.profile.taxonomy.LearningEventType` 是同一套取值（有一条测试往库里
+#: 真插一行非法类型，确认 CHECK 不在库里、由领域层把关——数据层用普通字符串，
+#: 依赖方向恒为 `profile -> db`）。
+EVENT_TYPE_QUESTION = "question"
+EVENT_TYPE_ANSWER_ATTEMPT = "answer_attempt"
+EVENT_TYPE_MISTAKE_CONFIRMED = "mistake_confirmed"
+EVENT_TYPE_MISTAKE_CORRECTED = "mistake_corrected"
+EVENT_TYPE_MISTAKE_ABANDONED = "mistake_abandoned"
+LEARNING_EVENT_TYPES: tuple[str, ...] = (
+    EVENT_TYPE_QUESTION,
+    EVENT_TYPE_ANSWER_ATTEMPT,
+    EVENT_TYPE_MISTAKE_CONFIRMED,
+    EVENT_TYPE_MISTAKE_CORRECTED,
+    EVENT_TYPE_MISTAKE_ABANDONED,
 )
 
 #: Session 状态取值

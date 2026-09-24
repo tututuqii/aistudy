@@ -1,0 +1,85 @@
+{
+  "_comment": "V0.9 学习画像的固定测试数据（32 条事件 + 4 条错题）。expected 里的每个数字都是**人工数出来的**，由 tests/test_profile_stats.py 与聚合结果逐项比对——这是 spec 验收项『数据库人工计算结果必须与 Dashboard 完全一致』的自动化形式。时间戳统一 UTC（与 repository._now() 同格式），now 是本地时区（+08:00）的评估时刻。",
+  "student_id": "stu-fixture",
+  "now": "2026-09-24T21:00:00+08:00",
+  "sessions": ["ses-a", "ses-b", "ses-c", "ses-d", "ses-e", "ses-f", "ses-g", "ses-h"],
+  "events": [
+    {"id": "ev-01", "session_id": "ses-a", "subject": "math", "knowledge_point": "数学·解题方法", "event_type": "question", "hint_level": 1, "success": null, "duration_ms": 60000, "created_at": "2026-09-24T02:00:00+00:00", "dedup_key": "turn:1"},
+    {"id": "ev-02", "session_id": "ses-a", "subject": "math", "knowledge_point": "数学·解题方法", "event_type": "answer_attempt", "hint_level": 1, "success": true, "duration_ms": 0, "created_at": "2026-09-24T02:00:30+00:00", "dedup_key": "attempt:1"},
+    {"id": "ev-03", "session_id": "ses-a", "subject": "math", "knowledge_point": "数学·解题方法", "event_type": "question", "hint_level": 3, "success": null, "duration_ms": 90000, "created_at": "2026-09-24T02:05:00+00:00", "dedup_key": "turn:2"},
+    {"id": "ev-04", "session_id": "ses-a", "subject": "math", "knowledge_point": "数学·解题方法", "event_type": "answer_attempt", "hint_level": 3, "success": false, "duration_ms": 0, "created_at": "2026-09-24T02:06:00+00:00", "dedup_key": "attempt:2"},
+    {"id": "ev-05", "session_id": "ses-a", "subject": "math", "knowledge_point": "数学·解题方法", "event_type": "question", "hint_level": 5, "success": null, "duration_ms": 120000, "created_at": "2026-09-24T02:12:00+00:00", "dedup_key": "turn:3"},
+    {"id": "ev-06", "session_id": "ses-a", "subject": "math", "knowledge_point": "数学·解题方法", "event_type": "answer_attempt", "hint_level": 5, "success": true, "duration_ms": 0, "created_at": "2026-09-24T02:13:00+00:00", "dedup_key": "attempt:3"},
+    {"id": "ev-07", "session_id": "ses-b", "subject": "english", "knowledge_point": "英语·词句翻译", "event_type": "question", "hint_level": null, "success": null, "duration_ms": 30000, "created_at": "2026-09-24T03:00:00+00:00", "dedup_key": "turn:4"},
+    {"id": "ev-08", "session_id": "ses-b", "subject": "english", "knowledge_point": "英语·词句翻译", "event_type": "question", "hint_level": null, "success": null, "duration_ms": 45000, "created_at": "2026-09-24T03:03:00+00:00", "dedup_key": "turn:5"},
+    {"id": "ev-09", "session_id": "ses-c", "subject": "math", "knowledge_point": "数学·错题订正", "event_type": "question", "hint_level": 1, "success": null, "duration_ms": 70000, "created_at": "2026-09-24T07:00:00+00:00", "dedup_key": "turn:6"},
+    {"id": "ev-10", "session_id": "ses-c", "subject": "math", "knowledge_point": "数学·错题订正", "event_type": "answer_attempt", "hint_level": 1, "success": false, "duration_ms": 0, "created_at": "2026-09-24T07:01:00+00:00", "dedup_key": "attempt:6"},
+    {"id": "ev-11", "session_id": "ses-c", "subject": "math", "knowledge_point": "数学·错题订正", "event_type": "question", "hint_level": 2, "success": null, "duration_ms": 80000, "created_at": "2026-09-24T07:10:00+00:00", "dedup_key": "turn:7"},
+    {"id": "ev-12", "session_id": "ses-c", "subject": "math", "knowledge_point": "数学·错题订正", "event_type": "answer_attempt", "hint_level": 2, "success": true, "duration_ms": 0, "created_at": "2026-09-24T07:11:00+00:00", "dedup_key": "attempt:7"},
+    {"id": "ev-13", "session_id": "ses-c", "subject": "math", "knowledge_point": "数学·错题订正", "event_type": "mistake_confirmed", "hint_level": null, "success": null, "duration_ms": 0, "created_at": "2026-09-24T07:15:00+00:00", "dedup_key": "mistake:wf-c:confirmed"},
+    {"id": "ev-14", "session_id": "ses-c", "subject": "math", "knowledge_point": "数学·错题订正", "event_type": "mistake_corrected", "hint_level": 2, "success": true, "duration_ms": 0, "created_at": "2026-09-24T07:20:00+00:00", "dedup_key": "mistake:wf-c:corrected"},
+    {"id": "ev-15", "session_id": "ses-d", "subject": "physics", "knowledge_point": "物理·概念理解", "event_type": "question", "hint_level": 1, "success": null, "duration_ms": 150000, "created_at": "2026-09-24T11:00:00+00:00", "dedup_key": "turn:8"},
+    {"id": "ev-16", "session_id": "ses-d", "subject": "physics", "knowledge_point": "物理·概念理解", "event_type": "answer_attempt", "hint_level": 1, "success": false, "duration_ms": 0, "created_at": "2026-09-24T11:01:00+00:00", "dedup_key": "attempt:8"},
+    {"id": "ev-17", "session_id": "ses-d", "subject": "physics", "knowledge_point": "物理·概念理解", "event_type": "question", "hint_level": 4, "success": null, "duration_ms": 60000, "created_at": "2026-09-24T11:10:00+00:00", "dedup_key": "turn:9"},
+    {"id": "ev-18", "session_id": "ses-d", "subject": "physics", "knowledge_point": "物理·概念理解", "event_type": "answer_attempt", "hint_level": 4, "success": false, "duration_ms": 0, "created_at": "2026-09-24T11:11:00+00:00", "dedup_key": "attempt:9"},
+    {"id": "ev-19", "session_id": "ses-a", "subject": "math", "knowledge_point": "数学·解题方法", "event_type": "question", "hint_level": 0, "success": null, "duration_ms": 40000, "created_at": "2026-09-24T12:00:00+00:00", "dedup_key": "turn:10"},
+    {"id": "ev-20", "session_id": "ses-a", "subject": "math", "knowledge_point": "数学·解题方法", "event_type": "answer_attempt", "hint_level": 0, "success": true, "duration_ms": 0, "created_at": "2026-09-24T12:01:00+00:00", "dedup_key": "attempt:10"},
+    {"id": "ev-21", "session_id": "ses-e", "subject": "math", "knowledge_point": "数学·解题方法", "event_type": "question", "hint_level": 1, "success": null, "duration_ms": 50000, "created_at": "2026-09-20T02:00:00+00:00", "dedup_key": "turn:11"},
+    {"id": "ev-22", "session_id": "ses-e", "subject": "math", "knowledge_point": "数学·解题方法", "event_type": "answer_attempt", "hint_level": 1, "success": false, "duration_ms": 0, "created_at": "2026-09-20T02:01:00+00:00", "dedup_key": "attempt:11"},
+    {"id": "ev-23", "session_id": "ses-e", "subject": "math", "knowledge_point": "数学·解题方法", "event_type": "question", "hint_level": 3, "success": null, "duration_ms": 60000, "created_at": "2026-09-20T02:10:00+00:00", "dedup_key": "turn:12"},
+    {"id": "ev-24", "session_id": "ses-e", "subject": "math", "knowledge_point": "数学·解题方法", "event_type": "answer_attempt", "hint_level": 3, "success": true, "duration_ms": 0, "created_at": "2026-09-20T02:11:00+00:00", "dedup_key": "attempt:12"},
+    {"id": "ev-25", "session_id": "ses-f", "subject": "chemistry", "knowledge_point": "化学·概念理解", "event_type": "question", "hint_level": null, "success": null, "duration_ms": 20000, "created_at": "2026-09-21T02:00:00+00:00", "dedup_key": "turn:13"},
+    {"id": "ev-26", "session_id": "ses-f", "subject": "chemistry", "knowledge_point": "化学·概念理解", "event_type": "question", "hint_level": null, "success": null, "duration_ms": 25000, "created_at": "2026-09-21T02:05:00+00:00", "dedup_key": "turn:14"},
+    {"id": "ev-27", "session_id": "ses-g", "subject": "chinese", "knowledge_point": "语文·作文批改", "event_type": "question", "hint_level": null, "success": null, "duration_ms": 30000, "created_at": "2026-09-22T02:00:00+00:00", "dedup_key": "turn:15"},
+    {"id": "ev-28", "session_id": "ses-e", "subject": "math", "knowledge_point": "数学·错题订正", "event_type": "mistake_confirmed", "hint_level": null, "success": null, "duration_ms": 0, "created_at": "2026-09-20T02:20:00+00:00", "dedup_key": "mistake:wf-e:confirmed"},
+    {"id": "ev-29", "session_id": "ses-e", "subject": "math", "knowledge_point": "数学·错题订正", "event_type": "mistake_corrected", "hint_level": 3, "success": true, "duration_ms": 0, "created_at": "2026-09-20T02:30:00+00:00", "dedup_key": "mistake:wf-e:corrected"},
+    {"id": "ev-30", "session_id": "ses-h", "subject": null, "knowledge_point": null, "event_type": "question", "hint_level": 1, "success": null, "duration_ms": 10000, "created_at": "2026-09-19T02:00:00+00:00", "dedup_key": "turn:16"},
+    {"id": "ev-31", "session_id": "ses-h", "subject": null, "knowledge_point": null, "event_type": "answer_attempt", "hint_level": 1, "success": false, "duration_ms": 0, "created_at": "2026-09-19T02:01:00+00:00", "dedup_key": "attempt:16"},
+    {"id": "ev-32", "session_id": "ses-h", "subject": null, "knowledge_point": null, "event_type": "mistake_abandoned", "hint_level": null, "success": false, "duration_ms": 0, "created_at": "2026-09-19T02:30:00+00:00", "dedup_key": "mistake:wf-h:abandoned"}
+  ],
+  "mistakes": [
+    {"id": "mis-1", "workflow_id": "wf-c", "session_id": "ses-c", "subject": "math", "knowledge_point": "数学·错题订正", "error_type": "移项错误", "question_text": "3x + 5 = 20", "hint_level": 2, "final_correct": true, "created_at": "2026-09-24T07:15:00+00:00", "updated_at": "2026-09-24T07:20:00+00:00"},
+    {"id": "mis-2", "workflow_id": "wf-e", "session_id": "ses-e", "subject": "math", "knowledge_point": "数学·错题订正", "error_type": "移项错误", "question_text": "2x - 3 = 7", "hint_level": 3, "final_correct": true, "created_at": "2026-09-20T02:20:00+00:00", "updated_at": "2026-09-20T02:30:00+00:00"},
+    {"id": "mis-3", "workflow_id": "wf-h", "session_id": "ses-h", "subject": null, "knowledge_point": null, "error_type": null, "question_text": null, "hint_level": null, "final_correct": false, "created_at": "2026-09-19T02:10:00+00:00", "updated_at": "2026-09-19T02:30:00+00:00"},
+    {"id": "mis-4", "workflow_id": "wf-a", "session_id": "ses-a", "subject": "math", "knowledge_point": "数学·解题方法", "error_type": "计算错误", "question_text": "12 × 25", "hint_level": null, "final_correct": false, "created_at": "2026-09-24T02:20:00+00:00", "updated_at": "2026-09-24T02:25:00+00:00"}
+  ],
+  "expected": {
+    "today": {
+      "study_seconds": 745,
+      "study_display": "12 分钟",
+      "session_count": 4,
+      "question_count": 10,
+      "active_window": {"first": "10:00", "last": "20:01"}
+    },
+    "overall": {
+      "session_count": 8,
+      "question_count": 16,
+      "attempt_count": 11,
+      "event_count": 32,
+      "subject_counts": {
+        "math": 8,
+        "english": 2,
+        "physics": 2,
+        "chemistry": 2,
+        "chinese": 1,
+        "unlabeled": 1
+      },
+      "hint_distribution": {
+        "L0-L2": 15,
+        "L3-L4": 7,
+        "L5-L6": 2,
+        "unlabeled": 8
+      },
+      "independent_completion": {"completed": 3, "total": 11, "rate": 0.2727}
+    },
+    "weak_knowledge_points": [
+      {"label": "数学·解题方法", "attempts": 6, "failures": 3, "mistakes": 1, "weight": 4},
+      {"label": "数学·错题订正", "attempts": 2, "failures": 1, "mistakes": 2, "weight": 3},
+      {"label": "未标注", "attempts": 1, "failures": 2, "mistakes": 1, "weight": 3},
+      {"label": "物理·概念理解", "attempts": 2, "failures": 2, "mistakes": 0, "weight": 2}
+    ],
+    "repeated_errors": [
+      {"knowledge_point": "数学·错题订正", "error_type": "移项错误", "count": 2}
+    ]
+  }
+}

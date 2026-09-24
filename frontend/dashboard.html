@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<!--
+  家长后台（V0.9）：把「最近学得怎么样」放在首页，完整聊天只是次级查看。
+
+  设计约束（照 spec 来）：
+  - 不引入任何图表库：科目分布与提示分布用纯 CSS 的条形；
+  - 所有数字来自 `/api/profile/summary`（后端确定性聚合），页面**不做二次统计**；
+  - 口径（今日学习时间 / 独立完成比例 / 知识点粒度）直接展示在页面上——
+    家长看到的每个数字都有定义可依；
+  - 学生身份沿用学生端 localStorage 里的 `aiStudy.studentId`（同一台设备）。
+-->
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>家长后台 · 学习画像</title>
+    <style>
+      :root {
+        --bg: #f5f7fb;
+        --card: #ffffff;
+        --ink: #1f2430;
+        --muted: #6b7280;
+        --line: #e5e8ef;
+        --accent: #2f6fed;
+        --accent-soft: #eaf1ff;
+        --warn: #b45309;
+        --warn-soft: #fff7e6;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--ink);
+        font-family: "Microsoft YaHei", "PingFang SC", system-ui, sans-serif;
+        line-height: 1.6;
+      }
+      header {
+        background: var(--card);
+        border-bottom: 1px solid var(--line);
+        padding: 16px 20px;
+        display: flex;
+        align-items: baseline;
+        gap: 12px;
+        flex-wrap: wrap;
+      }
+      header h1 { font-size: 18px; margin: 0; }
+      header .sub { color: var(--muted); font-size: 13px; }
+      header a { color: var(--accent); text-decoration: none; font-size: 13px; }
+      main { max-width: 960px; margin: 0 auto; padding: 20px 16px 60px; }
+      .grid { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
+      section.card {
+        background: var(--card);
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        padding: 16px;
+      }
+      .card h2 { font-size: 14px; margin: 0 0 10px; color: var(--muted); font-weight: 600; }
+      .metric { font-size: 26px; font-weight: 700; }
+      .metric small { font-size: 13px; font-weight: 400; color: var(--muted); margin-left: 6px; }
+      .metrics { display: flex; gap: 16px; flex-wrap: wrap; }
+      .metrics > div { min-width: 68px; }
+      .caption { color: var(--muted); font-size: 12px; margin-top: 8px; }
+      .bar-row { display: grid; grid-template-columns: 128px 1fr 48px; gap: 10px; align-items: center; margin: 6px 0; font-size: 13px; }
+      .bar { background: var(--accent-soft); border-radius: 6px; height: 14px; position: relative; overflow: hidden; }
+      .bar > i { display: block; height: 100%; background: var(--accent); border-radius: 6px; }
+      .bar-row .count { text-align: right; color: var(--muted); }
+      table { width: 100%; border-collapse: collapse; font-size: 13px; }
+      th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--line); }
+      th { color: var(--muted); font-weight: 600; }
+      .empty { color: var(--muted); font-size: 13px; }
+      .notice { background: var(--warn-soft); color: var(--warn); border-radius: 8px; padding: 10px 12px; font-size: 13px; }
+      .sessions li { list-style: none; }
+      .sessions { padding: 0; margin: 0; }
+      .sessions button {
+        width: 100%; text-align: left; background: none; border: 1px solid var(--line);
+        border-radius: 8px; padding: 9px 11px; margin-bottom: 8px; cursor: pointer; font: inherit;
+      }
+      .sessions button:hover { border-color: var(--accent); }
+      .messages { margin: 6px 0 14px; padding: 10px 12px; background: var(--bg); border-radius: 8px; font-size: 13px; }
+      .messages .role { color: var(--muted); font-size: 12px; }
+      .messages p { margin: 4px 0 10px; white-space: pre-wrap; word-break: break-word; }
+      footer { color: var(--muted); font-size: 12px; margin-top: 22px; }
+      footer ul { padding-left: 18px; margin: 6px 0; }
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1>家长后台 · 学习画像</h1>
+      <span class="sub" id="generated"></span>
+      <a href="/">← 回到学生端</a>
+    </header>
+    <main>
+      <div id="notice" class="notice" hidden></div>
+
+      <div class="grid">
+        <section class="card">
+          <h2>今日</h2>
+          <div class="metrics">
+            <div>
+              <div class="metric" id="today-time">—</div>
+              <div class="caption">学习时间</div>
+            </div>
+            <div>
+              <div class="metric" id="today-sessions">—</div>
+              <div class="caption">学习记录</div>
+            </div>
+            <div>
+              <div class="metric" id="today-questions">—</div>
+              <div class="caption">问题数</div>
+            </div>
+          </div>
+          <div class="caption" id="today-window"></div>
+        </section>
+
+        <section class="card">
+          <h2>累计</h2>
+          <div class="metrics">
+            <div>
+              <div class="metric" id="overall-questions">—</div>
+              <div class="caption">问题数</div>
+            </div>
+            <div>
+              <div class="metric" id="overall-sessions">—</div>
+              <div class="caption">学习记录</div>
+            </div>
+            <div>
+              <div class="metric" id="overall-independent">—</div>
+              <div class="caption">独立完成比例</div>
+            </div>
+          </div>
+          <div class="caption" id="independent-caption"></div>
+        </section>
+      </div>
+
+      <section class="card" style="margin-top: 14px">
+        <h2>各科目问题数</h2>
+        <div id="subjects"></div>
+      </section>
+
+      <section class="card" style="margin-top: 14px">
+        <h2>提示等级分布</h2>
+        <div id="hints"></div>
+        <div class="caption" id="hint-caption"></div>
+      </section>
+
+      <div class="grid" style="margin-top: 14px">
+        <section class="card">
+          <h2>高频薄弱知识点</h2>
+          <div id="weak"></div>
+        </section>
+        <section class="card">
+          <h2>重复错误</h2>
+          <div id="repeated"></div>
+        </section>
+      </div>
+
+      <section class="card" style="margin-top: 14px">
+        <h2>最近的学习记录（想看具体聊了什么）</h2>
+        <ul class="sessions" id="sessions"></ul>
+      </section>
+
+      <footer>
+        <div>统计口径：</div>
+        <ul id="definitions"></ul>
+      </footer>
+    </main>
+    <script src="dashboard.js"></script>
+  </body>
+</html>

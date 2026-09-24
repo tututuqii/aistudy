@@ -88,7 +88,7 @@ backend/app/llm/             模型调用层：base（接口 + LLMImage，V0.6.7
                              local（本地实现，带图时 user 内容变数组）/ reasoning（思考
                              内容过滤）/ errors / provider
 backend/app/api/             路由层，按业务域拆分模块（health / sessions / chat / classify /
-                             teaching / mistake）
+                             teaching / mistake / profile）
 backend/tests/               自动测试（tests/data/ 放固定测试集：分类 50 条、错题图片人工
                              测试集 5 张 + 清单；**目录级 ignore 已开例外，新夹具必须
                              `git check-ignore -v` 验证真的入库**）
@@ -533,6 +533,27 @@ prompts/                     各版本开发提示词，只读参考
   `GuardRewriteExhaustedError` 同样适用（V0.8 差点又踩一次）。
 - 开关：`GUARD_ENABLED`（false = 完全放行，仅对照测试用）、
   `GUARD_MAX_REWRITES`。
+
+### 学习画像与家长后台（V0.9 起的约定）
+
+- **事件是唯一事实来源**：所有画像数字都从 `learning_events` 确定性聚合
+  （`app/profile/stats.py` 纯函数），**不许把派生结果另存一张统计表**，也不许
+  让 LLM 参与统计。加新指标 = 加一个纯函数 + 与人工计数对账的测试。
+- **写入只有一个门面**：`app/profile/recorder.py`。事件必须经
+  `build_learning_event()` 构造（校验类型、等级、幂等键）。路由/编排层不拼事件、
+  不写画像 SQL。
+- **幂等靠 `dedup_key`**：回合类键挂在助手消息 id 上（`turn:{id}` / `attempt:{id}`），
+  错题类挂在工作流 id 上。新增事件类型必须同时想清"重复上报时凭什么只记一次"。
+- **"作答"只认 `answer_attempt`**：错题结果事件也带 `success`，但它们不是学生的一次
+  作答——混进独立完成比例的分母会让数字说谎（V0.9 真的踩过，测试抓出来了）。
+- **画像失败不打断对话**：`recorder` 内部吞掉写入异常并记日志。这条是刻意的取舍，
+  不要在路由层改成"画像失败就报错"。
+- **知识点粒度 = 科目 × 题型**，未知维度返回 `None`（进「未标注」），
+  **不许编造**更细的知识点。要提细粒度必须先有确定性信号。
+- **不存原始图片**：`mistakes` 只有文字与判定；图片生命周期仍归 `app/vision`。
+- 家长后台页面：`frontend/dashboard.html` + `dashboard.js`，路由 `GET /dashboard`
+  在 `app/main.py` 里显式注册（静态托管仍最后 mount）；统计口径随 API 一起返回，
+  页面上展示给家长——**数字有定义才可核对**。
 
 ## 常用命令
 

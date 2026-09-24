@@ -29,10 +29,12 @@ from __future__ import annotations
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException, status
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
 
 from app.api import chat, classify, health, mistake, sessions, teaching
+from app.api import profile
 from app.core.config import Settings, get_settings
 from app.core.errors import register_exception_handlers
 from app.core.frontend import enable_unified_not_found, mount_frontend
@@ -44,6 +46,28 @@ from app.vision.images import ImageStore
 logger = get_logger(__name__)
 
 API_PREFIX = "/api"
+
+
+def _serve_dashboard(application: FastAPI, settings: Settings) -> None:
+    """把 `/dashboard` 指到家长后台页面。
+
+    为什么是一条显式路由而不是只给静态文件：spec 要求的入口就是 `/dashboard`，
+    而静态托管挂在 `/` 上、且**必须在所有路由之后 mount**——在这里显式声明
+    一个页面路由，既满足路径要求，也不会抢静态资源的胃口（只认这一个路径）。
+    `SERVE_FRONTEND=false` 时不注册（那时前端本来就不由后端提供）。
+    """
+    if not settings.serve_frontend:
+        return
+    dashboard_file = settings.frontend_path / "dashboard.html"
+
+    @application.get("/dashboard", include_in_schema=False)
+    async def dashboard() -> FileResponse:
+        if not dashboard_file.is_file():  # pragma: no cover - 部署缺文件
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="家长后台页面不存在",
+            )
+        return FileResponse(dashboard_file)
 
 
 def _serve_frontend(application: FastAPI, settings: Settings) -> None:
@@ -152,6 +176,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(classify.router, prefix=API_PREFIX)
     application.include_router(teaching.router, prefix=API_PREFIX)
     application.include_router(mistake.router, prefix=API_PREFIX)
+    application.include_router(profile.router, prefix=API_PREFIX)
+    _serve_dashboard(application, settings)
     _serve_frontend(application, settings)
 
     logger.info("应用已创建：%s v%s", settings.app_name, settings.app_version)

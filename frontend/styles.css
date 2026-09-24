@@ -670,6 +670,17 @@ body {
   opacity: 0.6;
 }
 
+/* 家长后台入口（V0.9）：页脚里的一个安静链接，不抢学生端主界面的注意力 */
+.footer-link {
+  color: inherit;
+  text-decoration: none;
+  border-bottom: 1px dotted currentColor;
+}
+
+.footer-link:hover {
+  color: var(--accent, #2f6fed);
+}
+
 /* ---------------------------------------------------------------- 顶层入口（V0.6.7） */
 
 /* 学习问答 / 错题分析。两个入口共用下面的对话区与输入框。 */

@@ -71,6 +71,7 @@ from app.db.repository import (
 from app.db.schema import SUBJECT_LABELS
 from app.llm.base import LLMClient
 from app.llm.provider import get_llm_client
+from app.profile.recorder import LearningEventRecorder
 from app.teaching.compiler import (
     ROLE_USER,
     CompiledTeachingPrompt,
@@ -214,6 +215,10 @@ class PreparedTurn:
     state: TeachingState | None
     compiled: CompiledTeachingPrompt
 
+    #: 这一轮的科目（分类器给的；调用方直接指定题型时退回 Session 的科目）。
+    #: V0.9 的学习画像用它算知识点：`(科目, 题型)` 是唯一确定性的知识点信号。
+    subject: str | None = None
+
     @property
     def is_new_question(self) -> bool:
         """这一轮是否开启了一道新题（决定教学状态是"新开"还是"推进"）。"""
@@ -238,6 +243,7 @@ class ChatOrchestrator:
         evaluator: StudentResponseEvaluator,
         compiler: TeachingPromptCompiler,
         state_machine: TeachingStateMachine,
+        recorder: LearningEventRecorder | None = None,
         debug: bool = False,
     ) -> None:
         self._repository = repository
@@ -246,6 +252,9 @@ class ChatOrchestrator:
         self._evaluator = evaluator
         self._compiler = compiler
         self._state_machine = state_machine
+        #: 学习画像写入器（V0.9）。为 None 时不记画像——直接构造编排器的
+        #: 单元测试不必关心画像；线上由 `build_chat_orchestrator` 注入。
+        self._recorder = recorder
         self.debug = bool(debug)
 
     # ------------------------------------------------------------ 链路前半段
@@ -372,6 +381,13 @@ class ChatOrchestrator:
             transition=transition,
             state=state,
             compiled=compiled,
+            subject=(
+                # 分类器判出科目就用它；没判出来（规则命中但没提科目）回落
+                # **会话科目**——学生开学习记录时已经选过科目，这是确定信息，
+                # 不回落只会让画像多出一堆「未标注」的知识点。
+                (classification.subject if classification is not None else None)
+                or (session.subject if session is not None else None)
+            ),
         )
 
     # ------------------------------------------------------------ 链路后半段
@@ -383,6 +399,7 @@ class ChatOrchestrator:
         answer: str,
         provider: str | None,
         request_id: str = "",
+        duration_ms: int = 0,
     ) -> None:
         """回答拿到之后落库：消息元数据 + 教学状态，**同一个事务**。
 
@@ -395,7 +412,7 @@ class ChatOrchestrator:
         if session is None:
             return
 
-        await asyncio.to_thread(
+        _user_message, assistant_message, _state = await asyncio.to_thread(
             self._repository.append_turn_with_state,
             session_id=session.id,
             user_content=prepared.message,
@@ -403,6 +420,14 @@ class ChatOrchestrator:
             provider=provider,
             metadata=self._metadata_for(prepared),
             state=self._state_write_for(prepared),
+        )
+        # V0.9：画像写入走幂等键、**失败不影响回答**——单独调用，不掺进上面
+        # 那个事务（消息与教学状态的一致性规则是冻结的）。
+        self._record_profile(
+            prepared,
+            student_id=session.student_id,
+            assistant_message_id=assistant_message.id,
+            duration_ms=duration_ms,
         )
         logger.info(
             "回合已保存（含教学元数据与状态） | request_id=%s | session_id=%s | "
@@ -412,6 +437,43 @@ class ChatOrchestrator:
             prepared.decision.strategy.name,
             prepared.debug.hint_level or "-",
             prepared.debug.state_status or "-",
+        )
+
+    # ------------------------------------------------------------ 学习画像（V0.9）
+
+    def _record_profile(
+        self,
+        prepared: PreparedTurn,
+        *,
+        student_id: str,
+        assistant_message_id: int,
+        duration_ms: int,
+    ) -> None:
+        """把这一轮写进学习画像。
+
+        - 提示等级取**本回合决策**的等级（没有等级 → None → 「未标注」桶）；
+        - 对错判定取本轮评估结果：只有真的评过才有「作答」事件——
+          评估降级时 `evaluation` 是 None，这里**不猜**；
+        - 画像写入是幂等的（键挂在助手消息 id 上），失败只记日志。
+        """
+        if self._recorder is None:
+            return
+        evaluation = prepared.evaluation
+        self._recorder.record_turn(
+            student_id=student_id,
+            assistant_message_id=assistant_message_id,
+            session_id=prepared.session.id if prepared.session else None,
+            subject=prepared.subject,
+            question_type=prepared.debug.question_type,
+            hint_level=(
+                None
+                if prepared.decision.hint_level is None
+                else int(prepared.decision.hint_level.value)
+            ),
+            evaluation_success=(
+                None if evaluation is None else evaluation.name == "CORRECT"
+            ),
+            duration_ms=duration_ms,
         )
 
     # ------------------------------------------------------------ 内部：读
@@ -624,6 +686,7 @@ def build_chat_orchestrator(
     repository: Repository,
     client: LLMClient,
     classifier: QuestionClassifier,
+    recorder: LearningEventRecorder | None = None,
     debug: bool = False,
 ) -> ChatOrchestrator:
     """按默认实现装配编排层。
@@ -640,6 +703,7 @@ def build_chat_orchestrator(
         evaluator=build_student_response_evaluator(client),
         compiler=TeachingPromptCompiler(),
         state_machine=TeachingStateMachine(),
+        recorder=recorder,
         debug=debug,
     )
 
@@ -652,12 +716,14 @@ def get_chat_orchestrator(
 ) -> ChatOrchestrator:
     """FastAPI 依赖：每个请求装配一个编排器。
 
-    只依赖既有的四个依赖（数据仓库 / 模型客户端 / 分类器 / 配置），
-    所以测试里覆盖它们就能把整条链换成假实现。
+    只依赖既有的几个依赖（数据仓库 / 模型客户端 / 分类器 / 配置），
+    所以测试里覆盖它们就能把整条链换成假实现。V0.9 起顺带注入学习画像
+    写入器——画像与教学链路共用同一个仓库，不额外引入依赖。
     """
     return build_chat_orchestrator(
         repository=repository,
         client=client,
         classifier=classifier,
+        recorder=LearningEventRecorder(repository),
         debug=bool(getattr(settings, "teaching_debug", False)),
     )

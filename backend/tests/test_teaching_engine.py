@@ -264,6 +264,7 @@ def test_only_the_reset_route_exposes_teaching_state(client) -> None:  # type: i
     能力是**搭在既有聊天路由上**生效的，没有多开一个 `/api/teach` 之类的口子。
     V0.6.7 的错题分析是**另一个入口**（`/api/mistake/…`），它复用教学引擎
     但不暴露教学状态，所以教学路径的断言保持原样；整张路径面则补上它。
+    V0.9 的家长后台（`/api/profile/…`）同理：读的是学习画像，不是教学状态。
     """
     paths = set(client.get("/openapi.json").json()["paths"])
     assert paths == {
@@ -283,6 +284,10 @@ def test_only_the_reset_route_exposes_teaching_state(client) -> None:  # type: i
         "/api/mistake/workflows/{workflow_id}/turns",
         "/api/mistake/workflows/{workflow_id}/abandon",
         "/api/mistake/workflows/{workflow_id}/solve",
+        # V0.9 家长后台：只读学习画像（确定性统计），不暴露任何教学状态
+        "/api/profile/summary",
+        "/api/profile/sessions",
+        "/api/profile/sessions/{session_id}/messages",
     }
     teaching_paths = sorted(path for path in paths if "teaching" in path.lower())
     assert teaching_paths == ["/api/sessions/{session_id}/teaching/reset"]

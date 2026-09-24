@@ -45,6 +45,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import binascii
+import time
 
 from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, Field
@@ -68,6 +69,7 @@ from app.llm.base import LLMChatOptions, LLMClient
 from app.llm.cloud import CloudLLMClient
 from app.llm.fallback import reset_fallback_context, set_fallback_context
 from app.llm.provider import get_cloud_client, get_llm_client
+from app.profile import LearningEventRecorder, get_learning_recorder
 from app.mistake.errors import (
     MistakeStageError,
     MistakeWorkflowForbiddenError,
@@ -218,6 +220,14 @@ class ConfirmRequest(BaseModel):
     - 只有一道题时 `selected_index` 可以省略；多题时必须显式选一道。
     """
 
+    error_type: str | None = Field(
+        default=None,
+        max_length=64,
+        description=(
+            "可选的错误类型标签（如「移项错误」），进学习画像的错题记录；"
+            "不传就记「未标注」——系统不猜错误类型。"
+        ),
+    )
     selected_index: int | None = Field(
         default=None, ge=0, description="要讲哪一道题（0 起）；只有一道时可省略"
     )
@@ -341,6 +351,20 @@ PROBLEM_ANSWER_HEADER = "学生写的答案"
 PROBLEM_MARKS_HEADER = "老师的批改痕迹"
 PROBLEM_ERROR_STEP_HEADER = "疑似最早出错的一步"
 PROBLEM_ERROR_TYPE_HEADER = "判断出的错误类型"
+
+
+def _selected_question_text(workflow: MistakeWorkflow) -> str | None:
+    """这次分析选中的那道题的题面（进画像的错题记录，截断到合理长度）。
+
+    没有选中的题目（例如只确认了识别结果）时返回 `None`——画像里
+    "未标注题面"比编一句好。
+    """
+    questions = workflow.questions
+    index = workflow.selected_index
+    if index is None or not (0 <= index < len(questions)):
+        return None
+    text = getattr(questions[index], "question_text", None)
+    return None if text is None else str(text).strip()[:200] or None
 
 
 def _problem_context(workflow: MistakeWorkflow) -> str | None:
@@ -530,8 +554,9 @@ async def confirm_mistake_extraction(
     repository: Repository = Depends(get_repository),
     student_id: str = Depends(get_student_id),
     service: MistakeWorkflowService = Depends(get_mistake_service),
+    recorder: LearningEventRecorder = Depends(get_learning_recorder),
 ) -> MistakeWorkflowResponse:
-    await _owned_session(service, repository, workflow_id, student_id)
+    session = await _owned_session(service, repository, workflow_id, student_id)
     questions = (
         None
         if payload.questions is None
@@ -542,6 +567,16 @@ async def confirm_mistake_extraction(
         workflow_id,
         selected_index=payload.selected_index,
         questions=questions,
+    )
+    # V0.9：确认即进画像（错题记录 + mistake_confirmed 事件，均幂等、不含图片）
+    recorder.register_mistake(
+        workflow_id=workflow_id,
+        student_id=student_id,
+        session_id=workflow.session_id,
+        subject=getattr(session, "subject", None),
+        question_type=MISTAKE_QUESTION_TYPE,
+        question_text=_selected_question_text(workflow),
+        error_type=payload.error_type,
     )
     logger.info(
         "错题识别已确认 | workflow_id=%s | 选中=%s | 修正过=%s",
@@ -621,6 +656,7 @@ async def mistake_turn(
     )
     # 兜底事件带上 session_id / request_id（V0.7 的 fallback 日志要求）
     fallback_token = set_fallback_context(session_id=session.id, request_id=request_id)
+    started = time.perf_counter()
     try:
         if settings.guard_enabled:
             outcome = await guarded_chat(
@@ -646,6 +682,7 @@ async def mistake_turn(
         answer=reply.reply,
         provider=reply.provider,
         request_id=request_id,
+        duration_ms=int((time.perf_counter() - started) * 1000),
     )
 
     return MistakeTurnResponse(
@@ -674,9 +711,19 @@ async def abandon_mistake_workflow(
     repository: Repository = Depends(get_repository),
     student_id: str = Depends(get_student_id),
     service: MistakeWorkflowService = Depends(get_mistake_service),
+    recorder: LearningEventRecorder = Depends(get_learning_recorder),
 ) -> MistakeWorkflowResponse:
-    await _owned_session(service, repository, workflow_id, student_id)
+    session = await _owned_session(service, repository, workflow_id, student_id)
     workflow = await asyncio.to_thread(service.abandon, workflow_id)
+    # 放弃订正 = 这次没弄明白：回填结果并记一条事件（幂等，不覆盖已有结果）
+    recorder.finish_mistake(
+        workflow_id=workflow_id,
+        student_id=student_id,
+        correct=False,
+        subject=getattr(session, "subject", None),
+        question_type=MISTAKE_QUESTION_TYPE,
+        session_id=workflow.session_id,
+    )
     return _payload(workflow)
 
 
@@ -692,8 +739,18 @@ async def solve_mistake_workflow(
     repository: Repository = Depends(get_repository),
     student_id: str = Depends(get_student_id),
     service: MistakeWorkflowService = Depends(get_mistake_service),
+    recorder: LearningEventRecorder = Depends(get_learning_recorder),
 ) -> MistakeWorkflowResponse:
-    await _owned_session(service, repository, workflow_id, student_id)
+    session = await _owned_session(service, repository, workflow_id, student_id)
     workflow = await asyncio.to_thread(service.solve, workflow_id)
+    # V0.9：订正完成 = 这道题最终自己弄明白了（错题记录回填 + 一条事件）
+    recorder.finish_mistake(
+        workflow_id=workflow_id,
+        student_id=student_id,
+        correct=True,
+        subject=getattr(session, "subject", None),
+        question_type=MISTAKE_QUESTION_TYPE,
+        session_id=workflow.session_id,
+    )
     logger.info("错题分析已完成 | workflow_id=%s", workflow_id)
     return _payload(workflow)

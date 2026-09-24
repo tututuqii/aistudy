@@ -1,13 +1,13 @@
 # AI 学习伴侣 —— 项目长期记忆
 
 **用户**：途七（Git 已自行配置好 user.name / user.email）
-**仓库根**：`D:\AIstudy\project`　**当前版本**：V0.8.0（Guard 安全层已实现，未提交；V0.7 已提交为 `a52ebd6`，信息含"未人工审查版"）
-**已提交**：`0ac87db`→`717b7a8`(v0.2.0)→`c486174`(v0.3.0)→`a533529`(v0.4.0)→`c9235e0`(v0.5.0)→`8f5f134`(V0.6.1~V0.6.8)→`a52ebd6`(V0.7)
-**未提交**：V0.8.0（等用户验收后再提交）
+**仓库根**：`D:\AIstudy\project`　**当前版本**：V0.9.0（Learning Profile 与家长后台已实现，未提交；V0.8 已提交为 `76cef17`，信息含"未人工审查版"）
+**已提交**：`0ac87db`→`717b7a8`(v0.2.0)→`c486174`(v0.3.0)→`a533529`(v0.4.0)→`c9235e0`(v0.5.0)→`8f5f134`(V0.6.1~V0.6.8)→`a52ebd6`(V0.7)→`76cef17`(V0.8)
+**未提交**：V0.9.0（等用户验收后再提交）
 **版本号唯一来源**：`backend/app/__init__.py` 的 `__version__`（config.py 引用它；升版只改这一处）
 **提示词**：`D:\prompts\deepseek-v4.1-flash\`（`00_GLOBAL.md` 是总纲；V0.6 被拆成 V0.6.1~V0.6.8）
-**下一步**：V0.9。用户明确说过每版做完即停，**等他发话**。
-**冻结基线**：确定性测试 2171 项全绿；真实模型质量测试 12/12（`real_model` 标记，默认跳过）。
+**下一步**：V1.0。用户明确说过每版做完即停，**等他发话**。
+**冻结基线**：确定性测试 2245 项全绿；真实模型质量测试 12/12（`real_model` 标记，默认跳过）。
   交付物文档：`docs/V0.6-验收矩阵.md`（含已知失败案例清单，调优前必读）。
 
 ## 铁律（来自 00_GLOBAL.md）
@@ -269,6 +269,18 @@
   - GuardFinding 不存原文；错误响应不回显命中内容（防教学触发法）。
   - **AppError 子类覆写 __init__ 的坑第三次出现**（guard/errors.py）——
     任何新错误类都要转发 code/status_code。
+- **学习画像（V0.9）**：
+  - 事实源只有 `learning_events`（+ `knowledge_points` 词表 + `mistakes` 错题）；
+    所有数字由 `app/profile/stats.py` **纯函数**聚合，不预存派生表、不让 LLM 参与。
+  - 写入只在 `app/profile/recorder.py`（幂等键：回合 `turn:{助手消息id}` /
+    `attempt:{id}`，错题 `mistake:{工作流id}:{阶段}`）；**画像失败只记日志**。
+  - **"作答"只认 `answer_attempt` 事件**——错题结果事件也带 success，
+    混进分母会让独立完成比例说谎（真踩过）。
+  - 知识点 = 科目 × 题型；分类器没给科目时**回落会话科目**，续问（题型 None）
+    **继承本会话最近知识点**（`repository.latest_knowledge_point`）。
+  - 页面 `frontend/dashboard.html` + `dashboard.js`，路由 `GET /dashboard`
+    在 main.py 显式注册；口径文案随 API 下发并在页脚展示。
+  - 真机验证脚本：`%TEMP%/browser_verify_v09.py`（21 项，DOM 数字 vs API 逐项比对）。
 - **教学冻结与测试分层（V0.6.8）**：`pytest.ini` 注册 `real_model` 标记 +
   `conftest.py` 默认跳过；真实模型质量测试在 `test_real_model_quality.py`
   （每次调用**新建并关闭** LocalLLMClient——连接池绑定事件循环，跨

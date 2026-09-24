@@ -273,6 +273,7 @@ async def chat(
     fallback_token = set_fallback_context(
         session_id=session.id if session else None, request_id=request_id
     )
+    started = time.perf_counter()
     try:
         if settings.guard_enabled:
             # Output Guard（V0.8）：回答不合规时优先改写（重新生成，次数有限）
@@ -301,6 +302,7 @@ async def chat(
         answer=reply.reply,
         provider=reply.provider,
         request_id=request_id,
+        duration_ms=int((time.perf_counter() - started) * 1000),
     )
     return ChatResponse(
         reply=reply.reply,
@@ -630,6 +632,7 @@ async def _stream_events(
                 answer=answer,
                 provider=client.provider,
                 request_id=request_id,
+                duration_ms=int((time.perf_counter() - started) * 1000),
             )
         except AppError as exc:
             save_error = exc

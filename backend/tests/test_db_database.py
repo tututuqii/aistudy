@@ -225,13 +225,17 @@ def test_absolute_database_path_is_used_as_is(tmp_path: Path) -> None:
 
 def test_expected_tables_and_subjects_are_declared() -> None:
     """守住 schema 里的公开常量，避免被无意改掉。"""
-    # V0.6.7 起新增错题分析工作流表（schema v4）
+    # V0.6.7 新增错题分析工作流表（v4）；V0.9 新增学习画像三张表（v5）：
+    # knowledge_points（受控知识点词表）/ learning_events（事件流水）/ mistakes（错题长期记录）
     assert TABLES == (
         "students",
         "sessions",
         "messages",
         "teaching_states",
         "mistake_workflows",
+        "knowledge_points",
+        "learning_events",
+        "mistakes",
     )
     assert SESSION_SUBJECTS == ("math", "chinese", "english", "other")
     assert TEACHING_STATE_STATUSES == (

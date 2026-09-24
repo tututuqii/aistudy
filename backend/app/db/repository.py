@@ -151,6 +151,50 @@ class TeachingStateWrite:
 
 
 @dataclass(frozen=True)
+class LearningEventRecord:
+    """一行学习事件（V0.9）。
+
+    这是**数据层的形状**：`hint_level` 是裸等级号、`success` 是 0/1 映射来的
+    布尔或 None，科目与知识点都是字符串。把它翻译成画像口径是 `app.profile`
+    的事——数据层不认识枚举。
+    """
+
+    id: str
+    student_id: str
+    session_id: str | None
+    subject: str | None
+    knowledge_point: str | None
+    event_type: str
+    hint_level: int | None
+    success: bool | None
+    duration_ms: int
+    dedup_key: str
+    created_at: str
+
+
+@dataclass(frozen=True)
+class MistakeRecord:
+    """一行错题长期记录（V0.9）。
+
+    只存文字与判定，**不存图片**：画像要的是"哪个知识点、什么错误类型、
+    最后自己订正对了没有"，不是原始像素。
+    """
+
+    id: str
+    workflow_id: str
+    student_id: str
+    session_id: str | None
+    subject: str | None
+    knowledge_point: str | None
+    error_type: str | None
+    question_text: str | None
+    hint_level: int | None
+    final_correct: bool | None
+    created_at: str
+    updated_at: str
+
+
+@dataclass(frozen=True)
 class TeachingStateRecord:
     """一行教学状态（V0.6.3）。
 
@@ -279,6 +323,41 @@ def _to_session(row: sqlite3.Row) -> SessionRecord:
         created_at=row["created_at"],
         updated_at=row["updated_at"],
         ended_at=row["ended_at"],
+    )
+
+
+def _to_learning_event(row: sqlite3.Row) -> LearningEventRecord:
+    success = row["success"]
+    return LearningEventRecord(
+        id=row["id"],
+        student_id=row["student_id"],
+        session_id=row["session_id"],
+        subject=row["subject"],
+        knowledge_point=row["knowledge_point"],
+        event_type=row["event_type"],
+        hint_level=row["hint_level"],
+        success=None if success is None else bool(success),
+        duration_ms=int(row["duration_ms"] or 0),
+        dedup_key=row["dedup_key"],
+        created_at=row["created_at"],
+    )
+
+
+def _to_mistake(row: sqlite3.Row) -> MistakeRecord:
+    final_correct = row["final_correct"]
+    return MistakeRecord(
+        id=row["id"],
+        workflow_id=row["workflow_id"],
+        student_id=row["student_id"],
+        session_id=row["session_id"],
+        subject=row["subject"],
+        knowledge_point=row["knowledge_point"],
+        error_type=row["error_type"],
+        question_text=row["question_text"],
+        hint_level=row["hint_level"],
+        final_correct=None if final_correct is None else bool(final_correct),
+        created_at=row["created_at"],
+        updated_at=row["updated_at"],
     )
 
 
@@ -713,6 +792,191 @@ class Repository:
         if user_row is None or assistant_row is None:  # pragma: no cover
             raise StorageError("消息写入后读取不到", details={"session_id": session_id})
         return _to_message(user_row), _to_message(assistant_row), state_record
+
+    # ------------------------------------------------------------ 学习画像（V0.9）
+
+    def record_learning_event(self, event: LearningEventRecord) -> bool:
+        """写入一条学习事件。**幂等**：`dedup_key` 撞了就什么都不做。
+
+        返回是否真的写入（`False` = 这条事件已经记过）。所有画像写入都走这里，
+        所以"重复的 SSE done / 重放同一回合 / 重试"都不会造成重复统计。
+        """
+        with self.database.connect() as connection:
+            cursor = connection.execute(
+                """
+                INSERT OR IGNORE INTO learning_events (
+                    id, student_id, session_id, subject, knowledge_point,
+                    event_type, hint_level, success, duration_ms, dedup_key,
+                    created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    event.id,
+                    event.student_id,
+                    event.session_id,
+                    event.subject,
+                    event.knowledge_point,
+                    event.event_type,
+                    event.hint_level,
+                    None if event.success is None else int(event.success),
+                    event.duration_ms,
+                    event.dedup_key,
+                    event.created_at,
+                ),
+            )
+            connection.commit()
+            return cursor.rowcount > 0
+
+    def latest_knowledge_point(self, session_id: str) -> str | None:
+        """本会话最近一条**带知识点**的记录里的知识点。
+
+        用途（V0.9）：续问不跑分类器（沿用当前教学状态），事件因此没有题型；
+        但"这一轮仍在讲同一道题"，知识点应当继承——否则薄弱知识点全落进
+        「未标注」，家长看到的画像就糊了。这里只做一次确定性查询，不猜。
+        """
+        with self.database.connect() as connection:
+            row = connection.execute(
+                "SELECT knowledge_point FROM learning_events"
+                " WHERE session_id = ? AND knowledge_point IS NOT NULL"
+                " ORDER BY created_at DESC, rowid DESC LIMIT 1",
+                (session_id,),
+            ).fetchone()
+        return None if row is None else str(row["knowledge_point"])
+
+    def list_learning_events(
+        self,
+        *,
+        student_id: str,
+        since: str | None = None,
+        until: str | None = None,
+    ) -> list[LearningEventRecord]:
+        """按学生取事件（可选时间窗）。时间序返回，Dashboard 的全部数字都从它来。"""
+        sql = "SELECT * FROM learning_events WHERE student_id = ?"
+        params: list[object] = [student_id]
+        if since is not None:
+            sql += " AND created_at >= ?"
+            params.append(since)
+        if until is not None:
+            sql += " AND created_at < ?"
+            params.append(until)
+        sql += " ORDER BY created_at, id"
+        with self.database.connect() as connection:
+            rows = connection.execute(sql, params).fetchall()
+        return [_to_learning_event(row) for row in rows]
+
+    def ensure_knowledge_point(
+        self, *, point_id: str, name: str, subject: str | None
+    ) -> None:
+        """登记一个知识点（幂等）。词表随使用增长，不预置大表。"""
+        with self.database.connect() as connection:
+            connection.execute(
+                """
+                INSERT OR IGNORE INTO knowledge_points (id, name, subject, created_at)
+                VALUES (?, ?, ?, ?)
+                """,
+                (point_id, name, subject, _now()),
+            )
+            connection.commit()
+
+    def list_knowledge_points(self) -> list[tuple[str, str, str | None]]:
+        """知识点词表（id, name, subject），按科目与名称排序。"""
+        with self.database.connect() as connection:
+            rows = connection.execute(
+                "SELECT id, name, subject FROM knowledge_points"
+                " ORDER BY subject, name"
+            ).fetchall()
+        return [(row["id"], row["name"], row["subject"]) for row in rows]
+
+    def record_mistake(
+        self,
+        *,
+        mistake_id: str,
+        workflow_id: str,
+        student_id: str,
+        knowledge_point: str | None,
+        error_type: str | None,
+        question_text: str | None,
+        session_id: str | None = None,
+        subject: str | None = None,
+    ) -> bool:
+        """登记一次错题（一次工作流一行，`workflow_id` 唯一）。幂等。"""
+        now = _now()
+        with self.database.connect() as connection:
+            cursor = connection.execute(
+                """
+                INSERT OR IGNORE INTO mistakes (
+                    id, workflow_id, student_id, session_id, subject,
+                    knowledge_point, error_type, question_text, hint_level,
+                    final_correct, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?)
+                """,
+                (
+                    mistake_id,
+                    workflow_id,
+                    student_id,
+                    session_id,
+                    subject,
+                    knowledge_point,
+                    error_type,
+                    question_text,
+                    now,
+                    now,
+                ),
+            )
+            connection.commit()
+            return cursor.rowcount > 0
+
+    def finish_mistake(
+        self,
+        *,
+        workflow_id: str,
+        final_correct: bool,
+        hint_level: int | None = None,
+    ) -> bool:
+        """回填订正结果。**幂等**：已经有结果的错题不会被改写。
+
+        "订正过两次"不应该把第一次的结果覆盖掉——画像记的是"这道题最终
+        自己弄明白了没有"，第一次判定就是答案。
+        """
+        with self.database.connect() as connection:
+            cursor = connection.execute(
+                """
+                UPDATE mistakes
+                   SET final_correct = ?, hint_level = COALESCE(?, hint_level),
+                       updated_at = ?
+                 WHERE workflow_id = ? AND final_correct IS NULL
+                """,
+                (
+                    int(final_correct),
+                    hint_level,
+                    _now(),
+                    workflow_id,
+                ),
+            )
+            connection.commit()
+            return cursor.rowcount > 0
+
+    def list_mistakes(self, *, student_id: str) -> list[MistakeRecord]:
+        """按学生取错题记录（时间倒序）。"""
+        with self.database.connect() as connection:
+            rows = connection.execute(
+                "SELECT * FROM mistakes WHERE student_id = ?"
+                " ORDER BY created_at DESC, id",
+                (student_id,),
+            ).fetchall()
+        return [_to_mistake(row) for row in rows]
+
+    def list_sessions_for_student(
+        self, *, student_id: str, limit: int = 20
+    ) -> list[SessionRecord]:
+        """最近的学习记录（家长后台的"次级查看"入口用）。"""
+        with self.database.connect() as connection:
+            rows = connection.execute(
+                "SELECT * FROM sessions WHERE student_id = ?"
+                " ORDER BY created_at DESC, id DESC LIMIT ?",
+                (student_id, max(1, int(limit))),
+            ).fetchall()
+        return [_to_session(row) for row in rows]
 
     # ------------------------------------------------------------ 教学状态
 

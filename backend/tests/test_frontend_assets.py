@@ -25,8 +25,14 @@ from app.db.schema import SESSION_SUBJECTS
 
 FRONTEND_DIR = Path(__file__).resolve().parents[2] / "frontend"
 
-#: 匹配 `<script src="x">` / `<link href="x">` 里的本地资源
-_ASSET_RE = re.compile(r'(?:src|href)\s*=\s*"([^"]+)"')
+#: 匹配 `<script src="x">` / `<link href="x">` 里的本地资源。
+#:
+#: 只认这两类标签：`<a href>` 是**页面链接**（指向路由 —— 例如 V0.9 的
+#: `/dashboard` 家长后台），不是磁盘上的静态文件；把它们一起收进来会把
+#: 正常链接误判成"缺失资源"（V0.9 踩过）。
+_ASSET_RE = re.compile(
+    r'<script[^>]*\ssrc\s*=\s*"([^"]+)"|<link[^>]*\shref\s*=\s*"([^"]+)"'
+)
 
 
 def _find_node() -> str | None:
@@ -64,8 +70,9 @@ def test_assets_referenced_by_index_all_exist() -> None:
     html = (FRONTEND_DIR / "index.html").read_text(encoding="utf-8")
     referenced = [
         asset
-        for asset in _ASSET_RE.findall(html)
-        if not asset.startswith(("http://", "https://", "//", "data:"))
+        for match in _ASSET_RE.findall(html)
+        for asset in match
+        if asset and not asset.startswith(("http://", "https://", "//", "data:"))
     ]
 
     assert referenced, "index.html 里没有引用任何本地资源，检查一下解析逻辑"
