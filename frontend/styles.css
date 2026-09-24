@@ -246,6 +246,18 @@ body {
   color: var(--error);
 }
 
+/* V0.6.6「新题」：刻意做得比其它按钮更轻，不抢「结束本次学习」的位置 */
+.session-button-new {
+  color: var(--text-muted);
+  border-style: dashed;
+  font-weight: 500;
+}
+
+.session-button-new:hover:not(:disabled) {
+  border-color: var(--brand);
+  color: var(--brand);
+}
+
 .subject-picker {
   flex: 1 0 100%;
   display: flex;
@@ -658,6 +670,256 @@ body {
   opacity: 0.6;
 }
 
+/* ---------------------------------------------------------------- 顶层入口（V0.6.7） */
+
+/* 学习问答 / 错题分析。两个入口共用下面的对话区与输入框。 */
+.mode-tabs {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: stretch;
+  gap: 4px;
+  padding: 0 12px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+}
+
+.mode-tab {
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 10px 6px 8px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--text-muted);
+  font-family: inherit;
+  font-size: 0.88rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: color 0.15s ease, border-color 0.15s ease;
+}
+
+.mode-tab:hover {
+  color: var(--text);
+}
+
+.mode-tab-active,
+.mode-tab-active:hover {
+  color: var(--brand);
+  border-bottom-color: var(--brand);
+}
+
+/* ---------------------------------------------------------------- 错题分析（V0.6.7） */
+
+.mistake-panel {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 16px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+}
+
+.mistake-panel[hidden] {
+  display: none;
+}
+
+.mistake-step {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* 这个元素默认是 flex，必须显式让 hidden 生效 */
+.mistake-step[hidden] {
+  display: none;
+}
+
+.mistake-title {
+  margin: 0;
+  font-size: 0.98rem;
+  font-weight: 700;
+}
+
+.mistake-hint {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 0.8rem;
+  line-height: 1.55;
+}
+
+.mistake-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.mistake-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 9px 15px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-soft);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 0.85rem;
+  font-weight: 600;
+  line-height: 1.3;
+  cursor: pointer;
+}
+
+.mistake-button:hover:not(:disabled) {
+  border-color: var(--brand);
+  color: var(--brand);
+}
+
+.mistake-button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.mistake-button-primary {
+  background: var(--brand);
+  border-color: var(--brand);
+  color: #fff;
+}
+
+.mistake-button-primary:hover:not(:disabled) {
+  color: #fff;
+  opacity: 0.92;
+}
+
+.mistake-preview {
+  margin: 0;
+  padding: 8px 11px;
+  border: 1px dashed var(--border);
+  border-radius: 9px;
+  background: var(--surface-soft);
+  color: var(--text-muted);
+  font-size: 0.78rem;
+  overflow-wrap: anywhere;
+}
+
+.mistake-preview[hidden] {
+  display: none;
+}
+
+.mistake-questions {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.mistake-card {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg);
+}
+
+.mistake-card-selected {
+  border-color: var(--brand);
+  background: var(--brand-soft);
+}
+
+.mistake-card-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.86rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.mistake-card-head input[type="radio"] {
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--brand);
+}
+
+.mistake-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.mistake-field-label {
+  color: var(--text-muted);
+  font-size: 0.75rem;
+}
+
+.mistake-input {
+  width: 100%;
+  min-height: 40px;
+  max-height: 160px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--surface);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 0.88rem;
+  line-height: 1.5;
+  resize: vertical;
+}
+
+.mistake-input:focus {
+  outline: none;
+  border-color: var(--brand);
+}
+
+.mistake-readonly {
+  padding: 7px 10px;
+  border-radius: 9px;
+  background: var(--surface-soft);
+  color: var(--text-muted);
+  font-size: 0.78rem;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.mistake-meta {
+  color: var(--text-muted);
+  font-size: 0.74rem;
+}
+
+.mistake-status {
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: var(--surface-soft);
+  color: var(--text-muted);
+  font-size: 0.8rem;
+  overflow-wrap: anywhere;
+}
+
+.mistake-status[hidden] {
+  display: none;
+}
+
+.mistake-status-warn {
+  background: var(--pending-soft);
+  color: #8a6100;
+}
+
+.mistake-status-ok {
+  background: var(--ok-soft);
+  color: var(--ok);
+}
+
+.mistake-status-error {
+  background: var(--error-soft);
+  color: var(--error);
+}
+
 /* ---------------------------------------------------------------- 大屏 */
 
 @media (min-width: 720px) {
@@ -715,5 +977,26 @@ body {
   .session-button {
     padding: 5px 10px;
     font-size: 0.74rem;
+  }
+
+  .mode-tabs {
+    padding: 0 8px;
+  }
+
+  .mode-tab {
+    font-size: 0.84rem;
+  }
+
+  .mistake-panel {
+    padding: 10px 10px;
+  }
+
+  .mistake-actions {
+    gap: 6px;
+  }
+
+  .mistake-button {
+    flex: 1 1 auto;
+    padding: 9px 10px;
   }
 }

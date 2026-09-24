@@ -76,6 +76,10 @@ class MessageResponse(BaseModel):
     """一条已保存的消息。
 
     只包含最终回答：思考内容在模型客户端就被丢弃，不会进入数据库。
+
+    后四项是 **V0.6.6 的教学元数据**（回合级，提问与回答两行同值）。
+    旧消息（V0.6.6 之前写入的）这四项都是 `null`——"没有这一项"与
+    "这一项是空"必须能分开看。
     """
 
     id: int = Field(description="自增主键，同时决定消息顺序")
@@ -85,6 +89,18 @@ class MessageResponse(BaseModel):
         default=None, description="回答由谁产生（仅 assistant 有）"
     )
     created_at: str = Field(description="写入时间（UTC，ISO 8601）")
+    question_type: str | None = Field(
+        default=None, description="这一轮问题的分类结果（V0.6.6）"
+    )
+    teaching_strategy: str | None = Field(
+        default=None, description="产生这条回答的教学策略（V0.6.6）"
+    )
+    hint_level: int | None = Field(
+        default=None, description="产生这条回答时的提示等级号 0～6（V0.6.6）"
+    )
+    allow_final_answer: bool | None = Field(
+        default=None, description="当时是否允许给出最终答案（V0.6.6）"
+    )
 
 
 class SessionMessagesResponse(BaseModel):
@@ -116,6 +132,10 @@ def _message_payload(message: MessageRecord) -> MessageResponse:
         content=message.content,
         provider=message.provider,
         created_at=message.created_at,
+        question_type=message.question_type,
+        teaching_strategy=message.teaching_strategy,
+        hint_level=message.hint_level,
+        allow_final_answer=message.allow_final_answer,
     )
 
 

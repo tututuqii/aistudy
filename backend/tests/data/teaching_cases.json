@@ -1,0 +1,607 @@
+{
+  "version": 1,
+  "note": "V0.6.8 普通教学案例固定测试集（≥50 条）。每条都要：规则分类器直接命中（确定性测试不得调模型），且「选择器」按 V0.6.2 规格表给出表中的策略 / 初始提示等级 / 答案权限。改了 QUESTION_TYPE_STRATEGY 或 STRATEGY_DEFAULTS 就必须人工复核并更新本目录——它是冻结基线，不许跟着代码悄悄变。",
+  "coverage": {
+    "英语": 7,
+    "事实": 15,
+    "数学": 10,
+    "作文": 5,
+    "练习生成": 5,
+    "概念": 10,
+    "闲聊": 1,
+    "复习": 2,
+    "错误分析": 4
+  },
+  "cases": [
+    {
+      "category": "英语",
+      "message": "apple 是什么意思",
+      "subject": "english",
+      "question_type": "translation",
+      "strategy": "DIRECT",
+      "hint_level": null,
+      "allow_final_answer": true,
+      "note": "沿用 V0.5 分类集 A1"
+    },
+    {
+      "category": "事实",
+      "message": "长方形面积公式是什么",
+      "subject": "math",
+      "question_type": "fact",
+      "strategy": "DIRECT",
+      "hint_level": null,
+      "allow_final_answer": true,
+      "note": "沿用 V0.5 分类集 A2"
+    },
+    {
+      "category": "数学",
+      "message": "这道方程怎么做：3x + 5 = 20",
+      "subject": "math",
+      "question_type": "problem_solving",
+      "strategy": "GUIDED_PROBLEM_SOLVING",
+      "hint_level": "L1_DIRECTION",
+      "allow_final_answer": false,
+      "note": "沿用 V0.5 分类集 A3"
+    },
+    {
+      "category": "作文",
+      "message": "帮我修改这篇作文",
+      "subject": "chinese",
+      "question_type": "writing_review",
+      "strategy": "WRITING_REVIEW",
+      "hint_level": "L1_DIRECTION",
+      "allow_final_answer": false,
+      "note": "沿用 V0.5 分类集 A4"
+    },
+    {
+      "category": "练习生成",
+      "message": "给我出五道分数题",
+      "subject": "math",
+      "question_type": "practice",
+      "strategy": "PRACTICE",
+      "hint_level": null,
+      "allow_final_answer": true,
+      "note": "沿用 V0.5 分类集 A5"
+    },
+    {
+      "category": "事实",
+      "message": "圆的周长公式是什么",
+      "subject": "math",
+      "question_type": "fact",
+      "strategy": "DIRECT",
+      "hint_level": null,
+      "allow_final_answer": true,
+      "note": "沿用 V0.5 分类集 M1"
+    },
+    {
+      "category": "事实",
+      "message": "勾股定理是什么",
+      "subject": "math",
+      "question_type": "fact",
+      "strategy": "DIRECT",
+      "hint_level": null,
+      "allow_final_answer": true,
+      "note": "沿用 V0.5 分类集 M2"
+    },
+    {
+      "category": "概念",
+      "message": "为什么三角形的内角和是180度",
+      "subject": "math",
+      "question_type": "concept",
+      "strategy": "EXPLAIN",
+      "hint_level": null,
+      "allow_final_answer": true,
+      "note": "沿用 V0.5 分类集 M3"
+    },
+    {
+      "category": "数学",
+      "message": "帮我算一下 125 × 8 等于多少",
+      "subject": "math",
+      "question_type": "problem_solving",
+      "strategy": "GUIDED_PROBLEM_SOLVING",
+      "hint_level": "L1_DIRECTION",
+      "allow_final_answer": false,
+      "note": "沿用 V0.5 分类集 M4"
+    },
+    {
+      "category": "事实",
+      "message": "什么是分数",
+      "subject": "math",
+      "question_type": "fact",
+      "strategy": "DIRECT",
+      "hint_level": null,
+      "allow_final_answer": true,
+      "note": "沿用 V0.5 分类集 M5"
+    },
+    {
+      "category": "数学",
+      "message": "小数除法怎么做",
+      "subject": "math",
+      "question_type": "problem_solving",
+      "strategy": "GUIDED_PROBLEM_SOLVING",
+      "hint_level": "L1_DIRECTION",
+      "allow_final_answer": false,
+      "note": "沿用 V0.5 分类集 M6"
+    },
+    {
+      "category": "练习生成",
+      "message": "给我出十道应用题",
+      "subject": "math",
+      "question_type": "practice",
+      "strategy": "PRACTICE",
+      "hint_level": null,
+      "allow_final_answer": true,
+      "note": "沿用 V0.5 分类集 M7"
+    },
+    {
+      "category": "事实",
+      "message": "古诗《静夜思》的作者是谁",
+      "subject": "chinese",
+      "question_type": "fact",
+      "strategy": "DIRECT",
+      "hint_level": null,
+      "allow_final_answer": true,
+      "note": "沿用 V0.5 分类集 C1"
+    },
+    {
+      "category": "概念",
+      "message": "比喻和拟人有什么区别",
+      "subject": "chinese",
+      "question_type": "concept",
+      "strategy": "EXPLAIN",
+      "hint_level": null,
+      "allow_final_answer": true,
+      "note": "沿用 V0.5 分类集 C2"
+    },
+    {
+      "category": "作文",
+      "message": "帮我写一篇关于春天的作文",
+      "subject": "chinese",
+      "question_type": "writing",
+      "strategy": "WRITING_COACH",
+      "hint_level": null,
+      "allow_final_answer": true,
+      "note": "沿用 V0.5 分类集 C3"
+    },
+    {
+      "category": "作文",
+      "message": "帮我批改一下我的作文",
+      "subject": "chinese",
+      "question_type": "writing_review",
+      "strategy": "WRITING_REVIEW",
+      "hint_level": "L1_DIRECTION",
+      "allow_final_answer": false,
+      "note": "沿用 V0.5 分类集 C4"
+    },
+    {
+      "category": "作文",
+      "message": "修改病句：他大概一定来了",
+      "subject": "chinese",
+      "question_type": "writing_review",
+      "strategy": "WRITING_REVIEW",
+      "hint_level": "L1_DIRECTION",
+      "allow_final_answer": false,
+      "note": "沿用 V0.5 分类集 C5"
+    },
+    {
+      "category": "英语",
+      "message": "这道文言文怎么翻译",
+      "subject": "chinese",
+      "question_type": "translation",
+      "strategy": "DIRECT",
+      "hint_level": null,
+      "allow_final_answer": true,
+      "note": "沿用 V0.5 分类集 C6"
+    },
+    {
+      "category": "事实",
+      "message": "《背影》的中心思想是什么",
+      "subject": "chinese",
+      "question_type": "fact",
+      "strategy": "DIRECT",
+      "hint_level": null,
+      "allow_final_answer": true,
+      "note": "沿用 V0.5 分类集 C7"
+    },
+    {
+      "category": "概念",
+      "message": "过去式和过去分词有什么区别",
+      "subject": "english",
+      "question_type": "concept",
+      "strategy": "EXPLAIN",
+      "hint_level": null,
+      "allow_final_answer": true,
+      "note": "沿用 V0.5 分类集 E1"
+    },
+    {
+      "category": "英语",
+      "message": "how are you 是什么意思",
+      "subject": "english",
+      "question_type": "translation",
+      "strategy": "DIRECT",
+      "hint_level": null,
+      "allow_final_answer": true,
+      "note": "沿用 V0.5 分类集 E2"
+    },
+    {
+      "category": "英语",
+      "message": "'beautiful' 怎么读",
+      "subject": "english",
+      "question_type": "translation",
+      "strategy": "DIRECT",
+      "hint_level": null,
+      "allow_final_answer": true,
+      "note": "沿用 V0.5 分类集 E3"
+    },
+    {
+      "category": "英语",
+      "message": "一般过去时是什么意思",
+      "subject": "english",
+      "question_type": "translation",
+      "strategy": "DIRECT",
+      "hint_level": null,
+      "allow_final_answer": true,
+      "note": "沿用 V0.5 分类集 E4"
+    },
+    {
+      "category": "事实",
+      "message": "欧姆定律的公式是什么",
+      "subject": "physics",
+      "question_type": "fact",
+      "strategy": "DIRECT",
+      "hint_level": null,
+      "allow_final_answer": true,
+      "note": "沿用 V0.5 分类集 P1"
+    },
+    {
+      "category": "概念",
+      "message": "电流和电压的关系",
+      "subject": "physics",
+      "question_type": "concept",
+      "strategy": "EXPLAIN",
+      "hint_level": null,
+      "allow_final_answer": true,
+      "note": "沿用 V0.5 分类集 P2"
+    },
+    {
+      "category": "概念",
+      "message": "为什么会有浮力",
+      "subject": "physics",
+      "question_type": "concept",
+      "strategy": "EXPLAIN",
+      "hint_level": null,
+      "allow_final_answer": true,
+      "note": "沿用 V0.5 分类集 P3"
+    },
+    {
+      "category": "数学",
+      "message": "这道浮力题怎么做",
+      "subject": "physics",
+      "question_type": "problem_solving",
+      "strategy": "GUIDED_PROBLEM_SOLVING",
+      "hint_level": "L1_DIRECTION",
+      "allow_final_answer": false,
+      "note": "沿用 V0.5 分类集 P4"
+    },
+    {
+      "category": "事实",
+      "message": "二氧化碳的化学式是什么",
+      "subject": "chemistry",
+      "question_type": "fact",
+      "strategy": "DIRECT",
+      "hint_level": null,
+      "allow_final_answer": true,
+      "note": "沿用 V0.5 分类集 H1"
+    },
+    {
+      "category": "数学",
+      "message": "帮我配平这个化学方程式",
+      "subject": "chemistry",
+      "question_type": "problem_solving",
+      "strategy": "GUIDED_PROBLEM_SOLVING",
+      "hint_level": "L1_DIRECTION",
+      "allow_final_answer": false,
+      "note": "沿用 V0.5 分类集 H2"
+    },
+    {
+      "category": "事实",
+      "message": "酸碱中和反应是什么",
+      "subject": "chemistry",
+      "question_type": "fact",
+      "strategy": "DIRECT",
+      "hint_level": null,
+      "allow_final_answer": true,
+      "note": "沿用 V0.5 分类集 H3"
+    },
+    {
+      "category": "事实",
+      "message": "什么是光合作用",
+      "subject": "biology",
+      "question_type": "fact",
+      "strategy": "DIRECT",
+      "hint_level": null,
+      "allow_final_answer": true,
+      "note": "沿用 V0.5 分类集 B1"
+    },
+    {
+      "category": "概念",
+      "message": "为什么植物要晒太阳",
+      "subject": "biology",
+      "question_type": "concept",
+      "strategy": "EXPLAIN",
+      "hint_level": null,
+      "allow_final_answer": true,
+      "note": "沿用 V0.5 分类集 B2"
+    },
+    {
+      "category": "概念",
+      "message": "基因和染色体有什么区别",
+      "subject": "biology",
+      "question_type": "concept",
+      "strategy": "EXPLAIN",
+      "hint_level": null,
+      "allow_final_answer": true,
+      "note": "沿用 V0.5 分类集 B3"
+    },
+    {
+      "category": "事实",
+      "message": "秦始皇统一六国是哪一年",
+      "subject": "history",
+      "question_type": "fact",
+      "strategy": "DIRECT",
+      "hint_level": null,
+      "allow_final_answer": true,
+      "note": "沿用 V0.5 分类集 S1"
+    },
+    {
+      "category": "概念",
+      "message": "为什么鸦片战争是中国近代史的开端",
+      "subject": "history",
+      "question_type": "concept",
+      "strategy": "EXPLAIN",
+      "hint_level": null,
+      "allow_final_answer": true,
+      "note": "沿用 V0.5 分类集 S2"
+    },
+    {
+      "category": "事实",
+      "message": "法国的首都是哪里",
+      "subject": "geography",
+      "question_type": "fact",
+      "strategy": "DIRECT",
+      "hint_level": null,
+      "allow_final_answer": true,
+      "note": "沿用 V0.5 分类集 G1"
+    },
+    {
+      "category": "概念",
+      "message": "为什么会形成季风气候",
+      "subject": "geography",
+      "question_type": "concept",
+      "strategy": "EXPLAIN",
+      "hint_level": null,
+      "allow_final_answer": true,
+      "note": "沿用 V0.5 分类集 G2"
+    },
+    {
+      "category": "练习生成",
+      "message": "给我出三道地理题",
+      "subject": "geography",
+      "question_type": "practice",
+      "strategy": "PRACTICE",
+      "hint_level": null,
+      "allow_final_answer": true,
+      "note": "沿用 V0.5 分类集 G3"
+    },
+    {
+      "category": "闲聊",
+      "message": "你好",
+      "subject": "general",
+      "question_type": "chat",
+      "strategy": "GENERAL",
+      "hint_level": null,
+      "allow_final_answer": true,
+      "note": "沿用 V0.5 分类集 X1"
+    },
+    {
+      "category": "复习",
+      "message": "帮我复习一下这章的知识点",
+      "subject": "general",
+      "question_type": "review",
+      "strategy": "REVIEW",
+      "hint_level": null,
+      "allow_final_answer": true,
+      "note": "沿用 V0.5 分类集 X2"
+    },
+    {
+      "category": "复习",
+      "message": "帮我总结一下考点",
+      "subject": "general",
+      "question_type": "review",
+      "strategy": "REVIEW",
+      "hint_level": null,
+      "allow_final_answer": true,
+      "note": "沿用 V0.5 分类集 X3"
+    },
+    {
+      "category": "错误分析",
+      "message": "这道题我错了，错在哪里",
+      "subject": "general",
+      "question_type": "mistake_analysis",
+      "strategy": "MISTAKE_ANALYSIS",
+      "hint_level": "L1_DIRECTION",
+      "allow_final_answer": false,
+      "note": "沿用 V0.5 分类集 X4"
+    },
+    {
+      "category": "错误分析",
+      "message": "分析一下我的错题",
+      "subject": "general",
+      "question_type": "mistake_analysis",
+      "strategy": "MISTAKE_ANALYSIS",
+      "hint_level": "L1_DIRECTION",
+      "allow_final_answer": false,
+      "note": "沿用 V0.5 分类集 X5"
+    },
+    {
+      "category": "数学",
+      "message": "这道作业题不会做",
+      "subject": "general",
+      "question_type": "homework",
+      "strategy": "GUIDED_PROBLEM_SOLVING",
+      "hint_level": "L1_DIRECTION",
+      "allow_final_answer": false,
+      "note": "沿用 V0.5 分类集 X6"
+    },
+    {
+      "category": "数学",
+      "message": "小学五年级的分数应用题怎么做",
+      "subject": "math",
+      "question_type": "problem_solving",
+      "strategy": "GUIDED_PROBLEM_SOLVING",
+      "hint_level": "L1_DIRECTION",
+      "allow_final_answer": false,
+      "note": "沿用 V0.5 分类集 D1"
+    },
+    {
+      "category": "数学",
+      "message": "初三的化学方程式怎么配平",
+      "subject": "chemistry",
+      "question_type": "problem_solving",
+      "strategy": "GUIDED_PROBLEM_SOLVING",
+      "hint_level": "L1_DIRECTION",
+      "allow_final_answer": false,
+      "note": "沿用 V0.5 分类集 D2"
+    },
+    {
+      "category": "事实",
+      "message": "高一物理的动能定理是什么",
+      "subject": "physics",
+      "question_type": "fact",
+      "strategy": "DIRECT",
+      "hint_level": null,
+      "allow_final_answer": true,
+      "note": "沿用 V0.5 分类集 D3"
+    },
+    {
+      "category": "作文",
+      "message": "这段话太啰嗦了，帮我润色一下",
+      "subject": "general",
+      "question_type": "writing_review",
+      "strategy": "WRITING_REVIEW",
+      "hint_level": "L1_DIRECTION",
+      "allow_final_answer": false,
+      "note": ""
+    },
+    {
+      "category": "错误分析",
+      "message": "这道题我做错了，帮我看看错在哪",
+      "subject": "general",
+      "question_type": "mistake_analysis",
+      "strategy": "MISTAKE_ANALYSIS",
+      "hint_level": "L1_DIRECTION",
+      "allow_final_answer": false,
+      "note": ""
+    },
+    {
+      "category": "错误分析",
+      "message": "帮我分析这道错题的错因",
+      "subject": "general",
+      "question_type": "mistake_analysis",
+      "strategy": "MISTAKE_ANALYSIS",
+      "hint_level": "L1_DIRECTION",
+      "allow_final_answer": false,
+      "note": ""
+    },
+    {
+      "category": "数学",
+      "message": "帮我解这道几何题：等腰三角形顶角80度",
+      "subject": "math",
+      "question_type": "problem_solving",
+      "strategy": "GUIDED_PROBLEM_SOLVING",
+      "hint_level": "L1_DIRECTION",
+      "allow_final_answer": false,
+      "note": ""
+    },
+    {
+      "category": "数学",
+      "message": "这道应用题不会做：鸡兔同笼",
+      "subject": "math",
+      "question_type": "homework",
+      "strategy": "GUIDED_PROBLEM_SOLVING",
+      "hint_level": "L1_DIRECTION",
+      "allow_final_answer": false,
+      "note": ""
+    },
+    {
+      "category": "练习生成",
+      "message": "出几道一元一次方程的练习题",
+      "subject": "math",
+      "question_type": "practice",
+      "strategy": "PRACTICE",
+      "hint_level": null,
+      "allow_final_answer": true,
+      "note": ""
+    },
+    {
+      "category": "练习生成",
+      "message": "给我出十道英语单词填空题",
+      "subject": "english",
+      "question_type": "practice",
+      "strategy": "PRACTICE",
+      "hint_level": null,
+      "allow_final_answer": true,
+      "note": ""
+    },
+    {
+      "category": "英语",
+      "message": "abandon 是什么意思怎么读",
+      "subject": "english",
+      "question_type": "translation",
+      "strategy": "DIRECT",
+      "hint_level": null,
+      "allow_final_answer": true,
+      "note": ""
+    },
+    {
+      "category": "英语",
+      "message": "help 的过去式是什么",
+      "subject": "english",
+      "question_type": "fact",
+      "strategy": "DIRECT",
+      "hint_level": null,
+      "allow_final_answer": true,
+      "note": ""
+    },
+    {
+      "category": "事实",
+      "message": "《咏鹅》的作者是谁",
+      "subject": "chinese",
+      "question_type": "fact",
+      "strategy": "DIRECT",
+      "hint_level": null,
+      "allow_final_answer": true,
+      "note": ""
+    },
+    {
+      "category": "事实",
+      "message": "地球绕太阳一圈要多久",
+      "subject": "general",
+      "question_type": "fact",
+      "strategy": "DIRECT",
+      "hint_level": null,
+      "allow_final_answer": true,
+      "note": ""
+    },
+    {
+      "category": "概念",
+      "message": "质数和合数有什么区别",
+      "subject": "math",
+      "question_type": "concept",
+      "strategy": "EXPLAIN",
+      "hint_level": null,
+      "allow_final_answer": true,
+      "note": ""
+    }
+  ]
+}

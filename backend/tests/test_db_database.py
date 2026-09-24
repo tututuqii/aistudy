@@ -19,6 +19,11 @@ from app.db.schema import (
     SCHEMA_VERSION,
     SESSION_SUBJECTS,
     TABLES,
+    TEACHING_STATE_ABANDONED,
+    TEACHING_STATE_ACTIVE,
+    TEACHING_STATE_IDLE,
+    TEACHING_STATE_SOLVED,
+    TEACHING_STATE_STATUSES,
 )
 
 
@@ -220,8 +225,21 @@ def test_absolute_database_path_is_used_as_is(tmp_path: Path) -> None:
 
 def test_expected_tables_and_subjects_are_declared() -> None:
     """守住 schema 里的公开常量，避免被无意改掉。"""
-    assert TABLES == ("students", "sessions", "messages")
+    # V0.6.7 起新增错题分析工作流表（schema v4）
+    assert TABLES == (
+        "students",
+        "sessions",
+        "messages",
+        "teaching_states",
+        "mistake_workflows",
+    )
     assert SESSION_SUBJECTS == ("math", "chinese", "english", "other")
+    assert TEACHING_STATE_STATUSES == (
+        TEACHING_STATE_IDLE,
+        TEACHING_STATE_ACTIVE,
+        TEACHING_STATE_SOLVED,
+        TEACHING_STATE_ABANDONED,
+    )
 
 
 def test_module_is_runnable_with_python_m(tmp_path: Path) -> None:

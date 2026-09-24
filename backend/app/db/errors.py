@@ -104,6 +104,30 @@ class EmptyMessageError(AppError):
         )
 
 
+class TeachingStateConflictError(AppError):
+    """教学状态写入碰到数据库约束（V0.6.3）。
+
+    触发场景：同一个 Session 出现第二行 ACTIVE，或 `anchor_message_id` 指向
+    不存在的消息。用 409 而不是 500——这是"当前状态不允许这次写入"，
+    重试或刷新即可，不是服务故障。
+
+    正常路径几乎不会遇到它：写教学状态走的是 `BEGIN IMMEDIATE` 事务，
+    并发推进会被写锁排成队。它存在是为了让"绕过仓库直接写"这类错误
+    立刻失败，而不是安静地留下两个活动状态。
+    """
+
+    code = "teaching_state_conflict"
+    status_code = status.HTTP_409_CONFLICT
+
+    def __init__(self, message: str, *, details: Any | None = None) -> None:
+        super().__init__(
+            message,
+            code=self.code,
+            status_code=self.status_code,
+            details=details,
+        )
+
+
 class StorageError(AppError):
     """数据库层面的故障：打不开文件、语句执行失败、版本高于程序支持。"""
 

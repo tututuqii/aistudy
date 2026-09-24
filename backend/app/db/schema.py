@@ -24,7 +24,9 @@
 from __future__ import annotations
 
 #: 当前期望的表结构版本，等于 MIGRATIONS 里最大的版本号
-SCHEMA_VERSION = 1
+#: v2 = V0.6.3 引入 `teaching_states`；v3 = V0.6.6 给 `messages` 加教学元数据列；
+#: v4 = V0.6.7 引入 `mistake_workflows`（图片错题分析）
+SCHEMA_VERSION = 4
 
 #: 学生身份（V0.4 为「设备本地匿名标识」，不是登录账号）
 _TABLE_STUDENTS = """
@@ -53,6 +55,10 @@ CREATE TABLE IF NOT EXISTS sessions (
 #: 聊天消息。
 #: 注意：`provider` 只用于 assistant 消息；**没有任何承载思考内容的列**，
 #: `00_GLOBAL.md` 要求 reasoning 不得写入消息历史。
+#:
+#: 教学元数据（`question_type` / `teaching_strategy` / `hint_level` /
+#: `allow_final_answer`）由**迁移 v3** 追加，不写在这条历史迁移语句里
+#: （历史迁移项不许改动：`MIGRATIONS` 只允许追加）。
 _TABLE_MESSAGES = """
 CREATE TABLE IF NOT EXISTS messages (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -74,6 +80,157 @@ CREATE INDEX IF NOT EXISTS idx_messages_session
     ON messages (session_id, id)
 """
 
+#: 教学状态（V0.6.3）：一段学习里「当前这道题教到哪了」。
+#:
+#: 这张表是**状态流水**：每次状态迁移插一行，当前状态 = 该 Session 最新的一行
+#: （`ORDER BY id DESC LIMIT 1`）。这样 reset 的 `ACTIVE → ABANDONED → IDLE`
+#: 在库里是真实可查的两行，而不是一个被覆盖掉的字段。
+#:
+#: `hint_level` 存的是等级号（0～6），`strategy` 存枚举**成员名**——
+#: 与 `TeachingDecision.to_dict()` 同一套写法，避免"库里一套、接口另一套"。
+_TABLE_TEACHING_STATES = """
+CREATE TABLE IF NOT EXISTS teaching_states (
+    id                INTEGER PRIMARY KEY AUTOINCREMENT,
+    session_id        TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+    status            TEXT NOT NULL
+                      CHECK (status IN ('IDLE', 'ACTIVE', 'SOLVED', 'ABANDONED')),
+    strategy          TEXT,
+    anchor_message_id INTEGER REFERENCES messages(id) ON DELETE SET NULL,
+    hint_level        INTEGER
+                      CHECK (hint_level IS NULL OR (hint_level BETWEEN 0 AND 6)),
+    failed_attempts   INTEGER NOT NULL DEFAULT 0 CHECK (failed_attempts >= 0),
+    stuck_count       INTEGER NOT NULL DEFAULT 0 CHECK (stuck_count >= 0),
+    last_evaluation   TEXT,
+    created_at        TEXT NOT NULL,
+    updated_at        TEXT NOT NULL
+)
+"""
+
+#: 「一名 Session 同时最多有一个活动教学状态」——由**部分唯一索引**在数据库层
+#: 保证。不能只靠调用方自觉：并发下"先查后插"必然会漏，而漏了就会同时存在
+#: 两个活动状态，之后的 Hint 升级会作用在错的那一个上。
+_INDEX_TEACHING_STATES_ACTIVE = """
+CREATE UNIQUE INDEX IF NOT EXISTS idx_teaching_states_active
+    ON teaching_states (session_id) WHERE status = 'ACTIVE'
+"""
+
+#: 「取这个 Session 的最新状态」是教学链路里最高频的一次查询，给它一个索引。
+_INDEX_TEACHING_STATES_BY_SESSION = """
+CREATE INDEX IF NOT EXISTS idx_teaching_states_session
+    ON teaching_states (session_id, id DESC)
+"""
+
+#: 消息上的教学元数据（V0.6.6）。
+#:
+#: 四列都是**可空**的：V0.6.6 之前的消息没有元数据，读回来必须是"没有这一项"，
+#: 而不是被填成某个默认值——否则分不清"这轮是按 DIRECT 答的"和"这轮压根没走过教学链路"。
+#:
+#: 值域刻意**不加 CHECK**：`question_type` 归分类器词表、`teaching_strategy` /
+#: `hint_level` 归教学词表，数据层不认识它们（依赖方向恒为 `上层 → db`），
+#: 加了 CHECK 就等于把两张词表复制进 DDL。这与 `teaching_states.last_evaluation`
+#: 的取舍一致——约束由构造入口保证，不由数据库保证。
+#:
+#: `allow_final_answer` 存 0/1（SQLite 没有布尔类型），读回来还原成 `bool | None`。
+#:
+#: 为什么要拆成四条 `ALTER TABLE`：SQLite 的 `ADD COLUMN` 一次只能加一列，
+#: 而且**没有** `IF NOT EXISTS`。幂等性由 `app.db.database` 的迁移执行器兜住
+#: （"重复加列"这一种错误被忽略，见那里的说明）。
+_MESSAGES_ADD_METADATA: tuple[str, ...] = (
+    "ALTER TABLE messages ADD COLUMN question_type TEXT",
+    "ALTER TABLE messages ADD COLUMN teaching_strategy TEXT",
+    "ALTER TABLE messages ADD COLUMN hint_level INTEGER",
+    "ALTER TABLE messages ADD COLUMN allow_final_answer INTEGER",
+)
+
+#: 教学状态取值（V0.6.3）。
+#:
+#: 这里的字符串与 DDL 里的 CHECK、以及 `app.teaching.taxonomy.TeachingStateStatus`
+#: 是同一套取值（有一条测试往库里真插一行非法状态，确认约束在起作用）。
+#: 数据层故意用**普通字符串**而不是导入教学包的枚举：依赖方向只能是
+#: `teaching -> db`，反过来会让「换掉教学引擎」变成一次全库改动。
+TEACHING_STATE_IDLE = "IDLE"
+TEACHING_STATE_ACTIVE = "ACTIVE"
+TEACHING_STATE_SOLVED = "SOLVED"
+TEACHING_STATE_ABANDONED = "ABANDONED"
+TEACHING_STATE_STATUSES: tuple[str, ...] = (
+    TEACHING_STATE_IDLE,
+    TEACHING_STATE_ACTIVE,
+    TEACHING_STATE_SOLVED,
+    TEACHING_STATE_ABANDONED,
+)
+
+#: 错题分析工作流（V0.6.7）：一次"上传图片 → 识别 → 确认 → 引导订正"的进度。
+#:
+#: 为什么单独一张表而不是挂在 `teaching_states` 上：这是**两件事**。
+#: `teaching_states` 回答"这道题教到哪个提示等级了"，`mistake_workflows` 回答
+#: "这次图片分析走到哪一步了"。硬合进一张表会让"等待上传图片"变成一种教学状态，
+#: 而它显然不是。进入引导之后，教学环节仍然走 `teaching_states`
+#: （策略为 `MISTAKE_ANALYSIS`），所以并没有第二套状态机。
+#:
+#: 图片本体**不入库**：只存服务端生成的文件名与元信息，文件躺在
+#: `app.vision.ImageStore` 的临时目录里，确认进入引导后即被删除。
+#: 库里留下 `extraction_json`（识别结果）——那是引导时要用的内容，
+#: 而且不含原始像素，隐私面小得多。
+_TABLE_MISTAKE_WORKFLOWS = """
+CREATE TABLE IF NOT EXISTS mistake_workflows (
+    id              TEXT PRIMARY KEY,
+    session_id      TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+    stage           TEXT NOT NULL
+                    CHECK (stage IN ('AWAITING_IMAGE', 'EXTRACTING',
+                                     'AWAITING_CONFIRMATION', 'ANALYZING',
+                                     'GUIDING', 'SOLVED', 'ABANDONED')),
+    image_name      TEXT,
+    image_mime_type TEXT,
+    image_byte_size INTEGER,
+    image_width     INTEGER,
+    image_height    INTEGER,
+    extraction_json TEXT,
+    selected_index  INTEGER,
+    confirmed       INTEGER NOT NULL DEFAULT 0,
+    last_error      TEXT,
+    created_at      TEXT NOT NULL,
+    updated_at      TEXT NOT NULL
+)
+"""
+
+#: 「一个 Session 同时只有一次进行中的错题分析」不靠唯一索引强制：
+#: 与教学状态不同，"进行中"横跨好几个阶段，部分唯一索引的 WHERE 写不下这种集合
+#: 条件。改由 `MistakeWorkflowService.start()` 显式把未完成的置为 `ABANDONED`
+#: （同进程内的串行操作，够用且更好解释）。
+#: 这个索引服务的是最常用的查询：按 Session 找它的错题分析。
+_INDEX_MISTAKE_WORKFLOWS_BY_SESSION = """
+CREATE INDEX IF NOT EXISTS idx_mistake_workflows_session
+    ON mistake_workflows (session_id, stage)
+"""
+
+#: 错题分析的阶段取值（V0.6.7）。
+#:
+#: 与 `app.mistake.states.MistakeStage` 是同一套取值（有一条测试往库里真插一行
+#: 非法阶段，确认 CHECK 在起作用）。数据层用普通字符串而不是导入领域枚举：
+#: 依赖方向恒为 `mistake -> db`，反过来会让"换掉错题流程"变成一次全库改动。
+MISTAKE_STAGE_AWAITING_IMAGE = "AWAITING_IMAGE"
+MISTAKE_STAGE_EXTRACTING = "EXTRACTING"
+MISTAKE_STAGE_AWAITING_CONFIRMATION = "AWAITING_CONFIRMATION"
+MISTAKE_STAGE_ANALYZING = "ANALYZING"
+MISTAKE_STAGE_GUIDING = "GUIDING"
+MISTAKE_STAGE_SOLVED = "SOLVED"
+MISTAKE_STAGE_ABANDONED = "ABANDONED"
+MISTAKE_STAGES: tuple[str, ...] = (
+    MISTAKE_STAGE_AWAITING_IMAGE,
+    MISTAKE_STAGE_EXTRACTING,
+    MISTAKE_STAGE_AWAITING_CONFIRMATION,
+    MISTAKE_STAGE_ANALYZING,
+    MISTAKE_STAGE_GUIDING,
+    MISTAKE_STAGE_SOLVED,
+    MISTAKE_STAGE_ABANDONED,
+)
+
+#: 已经结束、不会再推进的阶段。数据层用它判断"还有没有未完成的分析"。
+TERMINAL_MISTAKE_STAGES: tuple[str, ...] = (
+    MISTAKE_STAGE_SOLVED,
+    MISTAKE_STAGE_ABANDONED,
+)
+
 #: 迁移清单：(目标版本号, 该版本的语句)。版本号必须从 1 开始连续递增。
 MIGRATIONS: tuple[tuple[int, tuple[str, ...]], ...] = (
     (
@@ -86,10 +243,35 @@ MIGRATIONS: tuple[tuple[int, tuple[str, ...]], ...] = (
             _INDEX_MESSAGES_BY_SESSION,
         ),
     ),
+    (
+        2,
+        (
+            _TABLE_TEACHING_STATES,
+            _INDEX_TEACHING_STATES_ACTIVE,
+            _INDEX_TEACHING_STATES_BY_SESSION,
+        ),
+    ),
+    (
+        3,
+        _MESSAGES_ADD_METADATA,
+    ),
+    (
+        4,
+        (
+            _TABLE_MISTAKE_WORKFLOWS,
+            _INDEX_MISTAKE_WORKFLOWS_BY_SESSION,
+        ),
+    ),
 )
 
 #: 全部业务表，供自检、迁移诊断与测试使用
-TABLES: tuple[str, ...] = ("students", "sessions", "messages")
+TABLES: tuple[str, ...] = (
+    "students",
+    "sessions",
+    "messages",
+    "teaching_states",
+    "mistake_workflows",
+)
 
 #: Session 状态取值
 SESSION_ACTIVE = "active"

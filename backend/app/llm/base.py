@@ -12,6 +12,31 @@ from dataclasses import dataclass
 
 
 @dataclass(frozen=True)
+class LLMImage:
+    """随一次调用一起发给模型的图片（V0.6.7）。
+
+    它只承载"给模型看的图"本身，**不承担任何业务语义**——不知道这是题目照片
+    还是别的，也不判断它合不合法。校验、存储与生命周期都归上层（`app.vision`），
+    模型客户端只负责把它编码进请求。
+
+    - `mime_type`：图片的媒体类型（如 `image/png`）。上层已经验证过，
+      客户端原样使用，不猜、不改写、不做格式转换。
+    - `data_base64`：**已编码**的 base64 文本，不含 `data:` 前缀。
+
+    用 base64 而不是 `bytes`：OpenAI 兼容协议就是这么传图的，本地与将来
+    的云端客户端能共用同一份契约，不必各自再编码一遍。
+    """
+
+    mime_type: str
+    data_base64: str
+
+    @property
+    def data_uri(self) -> str:
+        """拼成 OpenAI 兼容协议约定的 data URI。"""
+        return f"data:{self.mime_type};base64,{self.data_base64}"
+
+
+@dataclass(frozen=True)
 class LLMChatOptions:
     """单次调用的可选覆盖项。
 
@@ -34,6 +59,11 @@ class LLMChatOptions:
 
     #: 覆盖单次生成长度上限；`None` 表示沿用配置值。分类这类任务只需要几十个 token。
     max_tokens: int | None = None
+
+    #: 随本次调用一起发送的图片（V0.6.7）。为空表示纯文本请求——
+    #: 既有调用方（分类器、教学链、普通聊天）的行为一个字节都不变。
+    #: 传了图之后，`message` 仍然走文本部分，图片作为附加内容一并发给上游。
+    images: tuple[LLMImage, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -93,11 +123,16 @@ class LLMClient(ABC):
         """
 
     @abstractmethod
-    def astream(self, message: str) -> AsyncIterator[LLMStreamDelta]:
+    def astream(
+        self, message: str, *, options: LLMChatOptions | None = None
+    ) -> AsyncIterator[LLMStreamDelta]:
         """流式发送单轮用户消息，逐段产出最终回答。
 
         实现必须：
         - 与 `chat()` 使用同一套非思考模式参数与非思考内容过滤；
+        - 与 `chat()` 一样支持 `options.system_prompt`（V0.6.6 起）：
+          教学 Prompt 的"系统规则 + 本回合教学指令"必须走 system 角色，
+          不能拼进用户消息——否则学生的话就能盖过教学指令；
         - 首个增量尽早产出，不要先攒完整段回答再一次性吐出；
         - 上游中断（没有正常结束标记就断流）要抛
           `app.llm.errors.LLMUpstreamCancelledError`，不得当成正常结束；

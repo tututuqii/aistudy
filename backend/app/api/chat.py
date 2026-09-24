@@ -5,15 +5,24 @@
 
 两个接口都接受**可选**的 `session_id`（V0.4）：
 
-- 不传：行为与 V0.3 完全一致，不写入数据库；
-- 传了：先校验这段学习记录能不能写（不存在 404 / 别人的 403 / 已结束 409），
+- 不传：不写入数据库（与 V0.3 一致）；
+- 传了：先校验这段学习能不能写（不存在 404 / 别人的 403 / 已结束 409），
   模型答完之后，把「提问 + 最终回答」在**同一个事务**里落库。
+
+V0.6.6 起，两条路由的**教学链路是同一份实现**：都走
+`app.orchestration.ChatOrchestrator` 的 `prepare()` / `save()`。
+本文件不包含任何教学逻辑，也不认识分类器与教学引擎的任何类型——
+策略选择、提示等级、Prompt 编译全部发生在编排层里（有源码级测试守着）。
+这样"普通聊天"与"流式聊天"不可能出现两套教法。
 
 保存策略是**要么全写、要么不写**：流式失败、用户点停止、空回答都不会留下
 任何记录，因此不会出现「只有提问没有回答」的半截历史，重试也不会产生重复消息。
+教学状态与消息在同一个事务里推进（`append_turn_with_state`），所以也不会出现
+「消息存了、教学状态没跟上」这种半更新。
 
-会话历史（Session 的多轮上下文）**不属于**本版本：模型依然只看到当前这一轮。
-本版本只是把每一轮存下来，供前端重新打开页面后恢复显示。
+调试元数据（V0.6.6）：`TEACHING_DEBUG=true` 时，响应会额外带一段
+`teaching`（策略 / 提示等级 / 是否允许最终答案 / 原因码等），供开发与人工验收
+核对；默认关闭——学生正式 UI 不显示这些内部抽象。
 """
 
 from __future__ import annotations
@@ -21,6 +30,7 @@ from __future__ import annotations
 import asyncio
 import time
 from collections.abc import AsyncIterator
+from typing import Any
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import StreamingResponse
@@ -32,9 +42,10 @@ from app.core.sse import SSE_MEDIA_TYPE, sse_event
 from app.db.deps import get_repository, get_student_id
 from app.db.repository import Repository, SessionRecord
 from app.db.service import resolve_optional_session
-from app.llm.base import LLMClient, LLMStreamDelta
+from app.llm.base import LLMChatOptions, LLMClient, LLMStreamDelta
 from app.llm.provider import get_llm_client
 from app.llm.reasoning import StreamingReasoningFilter
+from app.orchestration import ChatOrchestrator, PreparedTurn, get_chat_orchestrator
 
 logger = get_logger(__name__)
 
@@ -90,6 +101,33 @@ class ChatRequest(BaseModel):
         return stripped or None
 
 
+class TeachingDebugResponse(BaseModel):
+    """这一轮教学决策的调试元数据（仅 `TEACHING_DEBUG=true` 时返回）。
+
+    面向开发与人工验收：对着验收单一眼看出"这轮为什么这么答"。
+    学生 UI 默认拿不到它，也不需要它。
+    """
+
+    relation: str = Field(description="NEW_QUESTION / FOLLOW_UP / CONTROL")
+    question_type: str | None = Field(default=None, description="本轮问题的分类")
+    classification_source: str | None = Field(
+        default=None, description="分类结果来源：rule / model / fallback"
+    )
+    evaluation: str | None = Field(
+        default=None, description="学生回答评估结果（追问时才有）"
+    )
+    strategy: str = Field(description="教学策略（成员名）")
+    strategy_label: str = Field(description="教学策略中文名")
+    hint_level: str | None = Field(default=None, description="提示等级（成员名）")
+    hint_level_label: str | None = Field(default=None, description="提示等级中文名")
+    allow_final_answer: bool = Field(description="本轮是否允许给出最终答案")
+    reason_code: str = Field(description="教学决策的原因码")
+    state_status: str | None = Field(default=None, description="本轮之后的教学状态")
+    is_new_question: bool = Field(description="本轮是否开启了一道新题")
+    history_turns: int = Field(description="实际带进 Prompt 的本题历史轮数")
+    history_dropped: int = Field(description="被丢弃的历史轮数")
+
+
 class ChatResponse(BaseModel):
     """模型回答。
 
@@ -100,6 +138,17 @@ class ChatResponse(BaseModel):
     reply: str = Field(description="模型的最终回答，已剔除思考内容")
     provider: str = Field(description="回答由哪个提供方产生，本版本固定为 local")
     model: str = Field(description="本次实际使用的模型名")
+    teaching: TeachingDebugResponse | None = Field(
+        default=None,
+        description="教学决策调试元数据；仅 TEACHING_DEBUG=true 时返回",
+    )
+
+
+def _debug_payload(prepared: PreparedTurn, debug: bool) -> TeachingDebugResponse | None:
+    """调试元数据只在开关打开时外发，学生 UI 默认看不到。"""
+    if not debug:
+        return None
+    return TeachingDebugResponse(**prepared.debug.to_dict())
 
 
 async def _save_turn(
@@ -138,11 +187,15 @@ async def _save_turn(
 @router.post(
     "/chat",
     response_model=ChatResponse,
+    # 调试元数据为 None 时直接从响应里去掉，保证默认响应结构与 V0.5 逐一相同
+    response_model_exclude_none=True,
     summary="向本地模型提问（一次性返回最终回答）",
     description=(
         "调用本地 llama-server 提供的 Qwen3.5-4B，全链路为非思考模式。\n\n"
-        "请求可带 `session_id`：带了且合法时，会把这一问一答保存到学习记录里；"
-        "不带则与 V0.3 行为一致（不落库）。\n\n"
+        "V0.6.6 起，回答方式由教学引擎决定：先判断这一轮是新题还是追问、"
+        "需要时分类问题或评估学生这一句，再由 Prompt 编译器产出本回合的讲法。\n\n"
+        "请求可带 `session_id`：带了且合法时，会把这一问一答（含教学元数据）"
+        "保存到学习记录里；不带则不落库。\n\n"
         "故障时返回统一错误结构，`code` 可能为 `llm_unavailable`（模型服务未启动）、"
         "`llm_timeout`（超时）、`llm_upstream_error`（上游非 2xx）、"
         "`llm_invalid_response`（响应无法解析）、`llm_empty_response`（空回答）、"
@@ -156,6 +209,7 @@ async def chat(
     client: LLMClient = Depends(get_llm_client),
     repository: Repository = Depends(get_repository),
     student_id: str = Depends(get_student_id),
+    orchestrator: ChatOrchestrator = Depends(get_chat_orchestrator),
 ) -> ChatResponse:
     request_id = getattr(request.state, "request_id", "") or "-"
     # 先校验学习记录：不合法时直接返回 404 / 403 / 409，不用白跑一次模型
@@ -163,12 +217,18 @@ async def chat(
         resolve_optional_session, repository, payload.session_id, student_id
     )
 
-    reply = await client.chat(payload.message)
+    # 教学链路的"前半段"：关系判定 → 分类 / 评估 → 决策 → Prompt 编译。
+    # 与流式路由共用同一个方法，教法不可能走偏。
+    prepared = await orchestrator.prepare(payload.message, session=session)
 
-    await _save_turn(
-        repository,
-        session,
-        question=payload.message,
+    reply = await client.chat(
+        prepared.user_message,
+        options=LLMChatOptions(system_prompt=prepared.system_prompt),
+    )
+
+    # "后半段"：消息元数据 + 教学状态，同一个事务（失败即整体不生效）
+    await orchestrator.save(
+        prepared,
         answer=reply.reply,
         provider=reply.provider,
         request_id=request_id,
@@ -177,6 +237,7 @@ async def chat(
         reply=reply.reply,
         provider=reply.provider,
         model=reply.model,
+        teaching=_debug_payload(prepared, orchestrator.debug),
     )
 
 
@@ -186,7 +247,8 @@ async def chat(
     summary="向本地模型提问（SSE 流式返回最终回答）",
     description=(
         "以 SSE 流式返回本地 Qwen3.5-4B 的回答。事件固定为四种：\n\n"
-        "- `meta`：一次，携带 `provider` / `model` / `request_id`。"
+        "- `meta`：一次，携带 `provider` / `model` / `request_id`；"
+        "`TEACHING_DEBUG=true` 时额外携带 `teaching`（教学决策元数据）。"
         "它在**上游连接成功之后**才发送，所以「收到 meta」等价于「模型已开始生成」；\n"
         "- `delta`：零到多次，每次带一段新增正文 `{\"text\": \"...\"}`；\n"
         "- `done`：一次，正常结束时发送，带 `chars` / `finish_reason` / `elapsed_ms`；\n"
@@ -195,10 +257,12 @@ async def chat(
         "注意：**HTTP 状态码在流开始时就已经确定（200）**，模型服务不可用、超时等"
         "故障只能通过 `error` 事件表达，前端必须按事件而不是状态码判断成败。\n\n"
         "思考内容（`reasoning_content` / `<think>` 块）不会出现在任何事件里。\n\n"
-        "客户端断开连接（关闭页面或点「停止生成」）时服务端会同时中止上游请求。\n\n"
+        "客户端断开连接（关闭页面或点「停止生成」）时服务端会同时中止上游请求，"
+        "且不会写库、不会推进教学状态。\n\n"
         "请求可带 `session_id`：合法性在**流开始之前**校验，所以不存在 / 已结束 /"
         "不属于本机的问题会直接以 404 / 409 / 403 返回，而不是变成 `error` 事件。"
-        "流正常结束后（`done` 之前）才会把这一问一答落库；中途出错或被取消都不写库。"
+        "流正常结束后（`done` 之前）才会把这一问一答（含教学元数据）与教学状态"
+        "在同一个事务里落库；中途出错或被取消都不写。"
     ),
     responses={
         200: {
@@ -216,6 +280,7 @@ async def chat_stream(
     client: LLMClient = Depends(get_llm_client),
     repository: Repository = Depends(get_repository),
     student_id: str = Depends(get_student_id),
+    orchestrator: ChatOrchestrator = Depends(get_chat_orchestrator),
 ) -> StreamingResponse:
     request_id = getattr(request.state, "request_id", "") or "-"
     # 在返回 StreamingResponse 之前校验：这样 session 的三种错误可以走正常的
@@ -223,6 +288,8 @@ async def chat_stream(
     session = await asyncio.to_thread(
         resolve_optional_session, repository, payload.session_id, student_id
     )
+    # 教学决策也在这里算完：算完才有 Prompt，也才谈得上"上游连上之后发 meta"
+    prepared = await orchestrator.prepare(payload.message, session=session)
     return StreamingResponse(
         _stream_events(
             client=client,
@@ -230,6 +297,8 @@ async def chat_stream(
             request_id=request_id,
             repository=repository,
             session=session,
+            prepared=prepared,
+            orchestrator=orchestrator,
         ),
         media_type=SSE_MEDIA_TYPE,
         headers=dict(SSE_HEADERS),
@@ -243,8 +312,14 @@ async def _stream_events(
     request_id: str,
     repository: Repository | None = None,
     session: SessionRecord | None = None,
+    prepared: PreparedTurn | None = None,
+    orchestrator: ChatOrchestrator | None = None,
 ) -> AsyncIterator[str]:
     """把模型客户端的增量流翻译成 SSE 事件流。
+
+    `prepared` 是教学链路算好的这一轮（system / user 角色怎么分、带不带调试
+    元数据）。为 `None` 时退化成"把 `message` 原样发给模型"——这条降级路径
+    只为兼容直接调用本生成器的调用方（测试），线上两条路由永远会传 `prepared`。
 
     事件顺序保证：
 
@@ -258,12 +333,13 @@ async def _stream_events(
     多这一道是为了保证「SSE 输出层」一定干净——即使将来换了一个忘了过滤的
     客户端实现，前端也拿不到思考内容。
 
-    落库时机（V0.4）：只有在流**正常结束**、且正文 `strip()` 之后非空时，才在
-    `done` 之前把「提问 + 拼接好的完整回答」写进数据库。所以：
+    落库时机：只有在流**正常结束**、且正文 `strip()` 之后非空时，才在
+    `done` 之前把「提问 + 拼接好的完整回答 + 教学元数据 + 教学状态」写进数据库
+    （同一个事务）。所以：
 
     - 上游出错 / 空回答（含只有空白） → 走 `error`，不写库；
     - 被取消（列表被 close 或 Cancel） → 直接抛出，不写库；
-    - `done` 一旦发出，就意味着这条记录已经落盘（`done` 语义 = 已保存）。
+    - `done` 一旦发出，就意味着这条记录与这一步教学状态都已经落盘。
 
     拼出来的正文与逐个 `delta` 拼接的结果**完全一致**（同一处累加），
     不会出现「界面看到的」和「记录里存的」不一致。
@@ -275,7 +351,14 @@ async def _stream_events(
     reasoning_filter = StreamingReasoningFilter()
 
     try:
-        stream = client.astream(message)
+        if prepared is None:
+            # 降级路径：没有教学链路时保持 V0.3 的调用方式（单条 user 消息）。
+            stream = client.astream(message)
+        else:
+            stream = client.astream(
+                prepared.user_message,
+                options=LLMChatOptions(system_prompt=prepared.system_prompt),
+            )
 
         # 预取第一个增量：这一步才真正建立与上游的连接。
         # 放在发 meta 之前，是为了让「收到 meta」等价于「上游已连上」——
@@ -285,14 +368,14 @@ async def _stream_events(
         except StopAsyncIteration:
             current = None
 
-        yield sse_event(
-            "meta",
-            {
-                "provider": client.provider,
-                "model": client.model_name,
-                "request_id": request_id,
-            },
-        )
+        meta: dict[str, Any] = {
+            "provider": client.provider,
+            "model": client.model_name,
+            "request_id": request_id,
+        }
+        if prepared is not None and orchestrator is not None and orchestrator.debug:
+            meta["teaching"] = prepared.debug.to_dict()
+        yield sse_event("meta", meta)
 
         while True:
             if current is None:
@@ -380,7 +463,19 @@ async def _stream_events(
 
     # 走到这里说明回答是完整的。先落库再发 done：这样一旦前端收到 done，
     # 就可以认为这条记录一定已经保存好了（不会出现"显示成功但没存"）。
-    if repository is not None and session is not None:
+    # 教学链路存在时走编排层：消息元数据与教学状态在**同一个事务**里写。
+    save_error: AppError | None = None
+    if prepared is not None and orchestrator is not None:
+        try:
+            await orchestrator.save(
+                prepared,
+                answer=answer,
+                provider=client.provider,
+                request_id=request_id,
+            )
+        except AppError as exc:
+            save_error = exc
+    elif repository is not None and session is not None:
         try:
             await _save_turn(
                 repository,
@@ -391,25 +486,27 @@ async def _stream_events(
                 request_id=request_id,
             )
         except AppError as exc:
-            # 回答已经在屏幕上显示出来了，这里必须让学生知道"没存上"，
-            # 所以不发 done，改发 error —— 前端会明确提示保存失败。
-            logger.warning(
-                "回合保存失败 | request_id=%s | session_id=%s | code=%s | %s",
-                request_id,
-                session.id,
-                exc.code,
-                exc.message,
-            )
-            yield sse_event(
-                "error",
-                {
-                    "code": exc.code,
-                    "message": f"回答已生成，但保存学习记录失败：{exc.message}",
-                    "details": exc.details,
-                    "request_id": request_id,
-                },
-            )
-            return
+            save_error = exc
+
+    if save_error is not None:
+        # 回答已经在屏幕上显示出来了，这里必须让学生知道"没存上"，
+        # 所以不发 done，改发 error —— 前端会明确提示保存失败。
+        logger.warning(
+            "回合保存失败 | request_id=%s | code=%s | %s",
+            request_id,
+            save_error.code,
+            save_error.message,
+        )
+        yield sse_event(
+            "error",
+            {
+                "code": save_error.code,
+                "message": f"回答已生成，但保存学习记录失败：{save_error.message}",
+                "details": save_error.details,
+                "request_id": request_id,
+            },
+        )
+        return
 
     logger.info(
         "流式问答完成 | request_id=%s | reply_chars=%d | finish_reason=%s",

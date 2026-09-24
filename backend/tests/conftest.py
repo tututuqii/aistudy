@@ -9,6 +9,7 @@
 
 from __future__ import annotations
 
+import os
 import sys
 from collections.abc import Callable, Iterator
 from pathlib import Path
@@ -26,6 +27,22 @@ from app.db.repository import Repository  # noqa: E402
 from app.main import create_app  # noqa: E402
 
 
+def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
+    """`real_model` 标记的测试**默认跳过**，不许混进普通 CI（V0.6.8 spec）。
+
+    只有显式设 `RUN_REAL_MODEL_TESTS=1`（且本机 8080 有 llama-server）才运行；
+    那些测试内部还会再探活一次，连不上就跳过并说明原因。
+    """
+    if os.getenv("RUN_REAL_MODEL_TESTS") == "1":
+        return
+    skip_real_model = pytest.mark.skip(
+        reason="真实模型质量测试默认不跑：设 RUN_REAL_MODEL_TESTS=1 启用（V0.6.8）"
+    )
+    for item in items:
+        if "real_model" in item.keywords:
+            item.add_marker(skip_real_model)
+
+
 @pytest.fixture()
 def test_settings(tmp_path: Path) -> Settings:
     """测试专用配置：显式传入，不读取开发者的真实 .env，数据库落在 tmp_path。"""
@@ -39,6 +56,9 @@ def test_settings(tmp_path: Path) -> Settings:
         local_llm_model="Qwen3.5-4B-Q4_K_M",
         deepseek_api_key="",
         cors_allow_origins="*",
+        # 错题图片也落在 tmp_path：默认值是仓库内的 data/，跑一次测试就会
+        # 在工作区留下一堆图片。测试不该改动工作区。
+        mistake_image_dir=str(tmp_path / "mistake_images"),
     )
 
 

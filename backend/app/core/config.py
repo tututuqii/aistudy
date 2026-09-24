@@ -64,6 +64,34 @@ class Settings(BaseSettings):
     # --- 云端兜底（仅预留，V0.2 不发起任何云端调用） -----------------------
     deepseek_api_key: str = ""
 
+    # --- 教学调试元数据（V0.6.6） ------------------------------------------
+    # 打开后，聊天响应会额外带一段教学决策元数据（策略 / 提示等级 / 是否允许
+    # 最终答案 / 原因码），供开发与人工验收核对。
+    # **默认关闭**：学生正式 UI 不显示这些内部抽象。
+    teaching_debug: bool = False
+
+    # --- 错题分析（V0.6.7） ------------------------------------------------
+    # 视觉识别总开关。关闭时上传图片会得到明确的 `vision_unavailable`
+    # （"需要重新上传或人工确认"），而不是静默失败——本机没装 mmproj、
+    # 或想跑纯文本模式时把它关掉。
+    vision_enabled: bool = True
+
+    # 识别结果的低置信度阈值：低于它的题目会在界面上提示"识别可能不准，请核对"。
+    # 不阻断流程——**确认权始终在学生手里**，阈值只影响提示强度。
+    vision_low_confidence_threshold: float = Field(default=0.6, ge=0, le=1)
+
+    # 错题图片的临时目录（相对路径按 backend/ 解析，与 DATABASE_PATH 同一规则）。
+    # 图片只在"识别 → 等待确认"这段窗口内存在，确认进入引导后即被删除。
+    mistake_image_dir: str = "data/mistake_images"
+
+    # 单张错题图片的大小上限。手机直出照片通常 2～5 MB，10 MB 留出余量。
+    mistake_image_max_bytes: int = Field(
+        default=10 * 1024 * 1024, ge=1024, le=64 * 1024 * 1024
+    )
+
+    # 未被确认的图片最多保留多久（秒）。兜底清理"传了图就关页面"的残留。
+    mistake_image_ttl_seconds: int = Field(default=2 * 60 * 60, ge=60)
+
     # --- 跨域（前端独立端口启动时需要） ------------------------------------
     cors_allow_origins: str = "*"
 
@@ -81,7 +109,13 @@ class Settings(BaseSettings):
             )
         return normalized
 
-    @field_validator("app_host", "database_path", "local_llm_base_url", "local_llm_model")
+    @field_validator(
+        "app_host",
+        "database_path",
+        "local_llm_base_url",
+        "local_llm_model",
+        "mistake_image_dir",
+    )
     @classmethod
     def _strip_blank(cls, value: str) -> str:
         stripped = value.strip()
@@ -109,6 +143,19 @@ class Settings(BaseSettings):
         当前工作目录——否则从仓库根启动和从 `backend/` 启动会写出两个库。
         """
         raw = Path(self.database_path).expanduser()
+        if raw.is_absolute():
+            return raw
+        return (BACKEND_ROOT / raw).resolve()
+
+    @property
+    def mistake_image_path(self) -> Path:
+        """错题图片临时目录的绝对路径。
+
+        与 `database_file` 完全相同的解析规则：相对路径按 `backend/` 解析，
+        不从进程的当前工作目录算——否则从仓库根启动和从 `backend/` 启动
+        会把图片写到两个地方，清理时就会漏。
+        """
+        raw = Path(self.mistake_image_dir).expanduser()
         if raw.is_absolute():
             return raw
         return (BACKEND_ROOT / raw).resolve()

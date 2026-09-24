@@ -5,15 +5,23 @@
 
 1. **一次操作一条连接，用完即关**。SQLite 打开本地文件的成本是微秒级，
    用「短连接」换掉连接池与跨线程共享带来的复杂度；WAL 模式下并发读也不会
-   互相阻塞。因此本模块**没有**需要显式关闭的常驻连接。
+   互相阻塞。因此业务查询**没有**需要显式关闭的常驻连接——唯一的例外是
+   下面的「守门连接」。
 
-2. **迁移幂等**。`ensure_ready()` 可以在 lifespan 和依赖注入里被重复调用，
+2. **守门连接（Windows + WAL 的已知坑）**：最后一个连接关闭时，SQLite 会把
+   `-wal` / `-shm` 两个侧车文件**删掉**。之后若多个新连接同时打开、同时争抢
+   重建这两个文件，在本机环境（杀毒软件 / 文件过滤驱动并发拦截下）会有输家
+   被判定成只读（`attempt to write a readonly database`，实测可稳定复现）。
+   所以 `Database` 惰性持有一条**不参与业务**的守门连接，让侧车文件常在——
+   竞争窗口随之消失。它不执行任何业务 SQL，只在进程结束时随对象回收关闭。
+
+3. **迁移幂等**。`ensure_ready()` 可以在 lifespan 和依赖注入里被重复调用，
    内部用一把锁 + 标志位保证只真正执行一次。
 
-3. **数据库文件路径由 `Settings.database_file` 决定**（相对路径按 `backend/`
+4. **数据库文件路径由 `Settings.database_file` 决定**（相对路径按 `backend/`
    解析），本模块不读取环境变量，也不做任何业务判断。
 
-4. 线程安全说明：短连接 + WAL + `busy_timeout` 的组合允许 `asyncio.to_thread`
+5. 线程安全说明：短连接 + WAL + `busy_timeout` 的组合允许 `asyncio.to_thread`
    把同步的 sqlite3 调用挪到线程池里执行，不会互相踩。
 """
 
@@ -40,6 +48,17 @@ def _read_user_version(connection: sqlite3.Connection) -> int:
     return int(row[0]) if row else 0
 
 
+def _is_duplicate_column(statement: str, error: sqlite3.Error) -> bool:
+    """这条错误是不是"重复加列"——迁移重跑时唯一允许忽略的情况。
+
+    两个条件都要满足：语句确实是 `ALTER TABLE`，且 SQLite 报的是重复列名。
+    只看错误文本不看语句，会把别处的同名错误一起吞掉。
+    """
+    if not statement.lstrip().upper().startswith("ALTER TABLE"):
+        return False
+    return "duplicate column name" in str(error).lower()
+
+
 class Database:
     """一个 SQLite 文件的连接工厂与迁移执行器。"""
 
@@ -47,11 +66,46 @@ class Database:
         self._path = Path(path).expanduser()
         self._lock = threading.Lock()
         self._initialized = False
+        # 守门连接：惰性建立，见模块文档第 2 点。它不属于任何业务操作。
+        self._keeper: sqlite3.Connection | None = None
+        self._keeper_lock = threading.Lock()
 
     @property
     def path(self) -> Path:
         """数据库文件的绝对（或配置原始）路径。"""
         return self._path
+
+    # ------------------------------------------------------------ 守门连接
+
+    def _ensure_keeper(self) -> None:
+        """确保守门连接存在（只建一次；失败不影响业务路径）。"""
+        if self._keeper is not None:
+            return
+        with self._keeper_lock:
+            if self._keeper is not None:
+                return
+            try:
+                self._path.parent.mkdir(parents=True, exist_ok=True)
+                connection = sqlite3.connect(self._path, timeout=BUSY_TIMEOUT_SECONDS)
+                connection.row_factory = sqlite3.Row
+                connection.execute("PRAGMA foreign_keys = ON")
+                connection.execute("PRAGMA journal_mode = WAL")
+                connection.execute("PRAGMA synchronous = NORMAL")
+                # 摸一下库，确保 WAL 侧车文件此刻就被创建出来
+                connection.execute("SELECT COUNT(*) FROM sqlite_master").fetchone()
+            except (OSError, sqlite3.Error):  # pragma: no cover - 环境异常
+                logger.exception("守门连接建立失败（并发打开仍可用，只是退回旧行为）")
+                return
+            self._keeper = connection
+
+    def close(self) -> None:
+        """关闭守门连接（测试与进程收尾用；不关也会随对象回收关闭）。"""
+        with self._keeper_lock:
+            if self._keeper is not None:
+                try:
+                    self._keeper.close()
+                finally:
+                    self._keeper = None
 
     # ------------------------------------------------------------ 连接
 
@@ -66,6 +120,7 @@ class Database:
         """
         try:
             self._path.parent.mkdir(parents=True, exist_ok=True)
+            self._ensure_keeper()
             connection = sqlite3.connect(self._path, timeout=BUSY_TIMEOUT_SECONDS)
         except (OSError, sqlite3.Error) as exc:
             raise StorageError(
@@ -116,7 +171,20 @@ class Database:
                 if not isinstance(version, int):  # pragma: no cover - 防御性
                     raise StorageError("迁移版本号必须是整数")
                 for statement in statements:
-                    connection.execute(statement)
+                    try:
+                        connection.execute(statement)
+                    except sqlite3.OperationalError as exc:
+                        # `ALTER TABLE ... ADD COLUMN` 没有 `IF NOT EXISTS`，
+                        # 而迁移体是"逐条执行、最后才改 user_version"的：如果在
+                        # 加完列、还没记版本号时进程被强杀，下次启动就会重跑整段，
+                        # 此时该列已存在，SQLite 报 "duplicate column name"。
+                        #
+                        # 只有**这一种**情况允许忽略（且必须确实是 ALTER 语句），
+                        # 其余错误照常抛出——迁移失败不能静默。
+                        if _is_duplicate_column(statement, exc):
+                            logger.debug("迁移重复添加列，已忽略：%s", statement)
+                            continue
+                        raise
                 # PRAGMA 不接受参数占位符，只能内联；version 来自本模块常量，
                 # 且上面已校验为 int，不存在注入面。
                 connection.execute(f"PRAGMA user_version = {version:d}")

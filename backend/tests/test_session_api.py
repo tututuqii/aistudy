@@ -234,6 +234,11 @@ def test_messages_payload_never_contains_reasoning(
         "content",
         "provider",
         "created_at",
+        # V0.6.6 的教学元数据（这轮是直接 append_turn 写的，四项都是 null）
+        "question_type",
+        "teaching_strategy",
+        "hint_level",
+        "allow_final_answer",
     }
 
 

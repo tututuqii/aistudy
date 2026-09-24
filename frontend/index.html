@@ -22,6 +22,14 @@
       </button>
     </header>
 
+    <!-- V0.6.7：两个顶层入口。错题分析有自己的面板，但对话区与输入框是共用的 -->
+    <nav class="mode-tabs" id="mode-tabs" role="tablist" aria-label="功能入口">
+      <button class="mode-tab mode-tab-active" id="tab-chat" type="button"
+              role="tab" aria-selected="true" data-mode="chat">学习问答</button>
+      <button class="mode-tab" id="tab-mistake" type="button"
+              role="tab" aria-selected="false" data-mode="mistake">错题分析</button>
+    </nav>
+
     <!-- 学习 Session：开始 / 结束 / 当前状态 -->
     <div class="session-bar" id="session-bar" data-state="idle">
       <div class="session-info">
@@ -31,6 +39,9 @@
       <div class="session-actions">
         <button class="session-button session-button-primary" id="start-session"
                 type="button" aria-expanded="false" aria-controls="subject-picker">开始学习</button>
+        <!-- V0.6.6：低调的「新题」——放弃当前这道题，回到空闲（不影响已保存的记录） -->
+        <button class="session-button session-button-new" id="new-question"
+                type="button" hidden title="放弃当前这道题，重新开始一道">新题</button>
         <button class="session-button session-button-end" id="end-session"
                 type="button" hidden>结束本次学习</button>
       </div>
@@ -43,6 +54,47 @@
         <button class="subject-button subject-button-cancel" type="button" data-cancel="1">取消</button>
       </div>
     </div>
+
+    <!-- 错题分析（V0.6.7）：等待上传 → 识别 → 核对确认 → 引导订正。
+         两个小步骤区块按阶段二选一显示；下面的对话区是共用的。 -->
+    <section class="mistake-panel" id="mistake-panel" hidden aria-label="错题分析">
+
+      <div class="mistake-step" id="mistake-upload-step">
+        <p class="mistake-title" id="mistake-title">拍一张错题照片</p>
+        <p class="mistake-hint" id="mistake-hint">
+          支持 PNG / JPG / WebP，单张不超过 10 MB。一张图里有几道题都可以，
+          识别完你自己挑一道。
+        </p>
+        <div class="mistake-actions">
+          <label class="mistake-button mistake-button-primary" for="mistake-file" id="mistake-pick">
+            选择图片
+          </label>
+          <button class="mistake-button" id="mistake-abandon" type="button" hidden>
+            放弃这次分析
+          </button>
+        </div>
+        <input class="sr-only" id="mistake-file" type="file"
+               accept="image/png,image/jpeg,image/webp" />
+        <p class="mistake-preview" id="mistake-preview" hidden></p>
+      </div>
+
+      <div class="mistake-step" id="mistake-result-step" hidden>
+        <p class="mistake-title">核对一下识别结果</p>
+        <p class="mistake-hint" id="mistake-result-hint">
+          看看题干和你写的步骤对不对。可以直接改文字；确认之后我就按这道题来问。
+        </p>
+        <div class="mistake-questions" id="mistake-questions"></div>
+        <div class="mistake-actions">
+          <button class="mistake-button mistake-button-primary" id="mistake-confirm" type="button">
+            确认，开始讲这道题
+          </button>
+          <button class="mistake-button" id="mistake-retry" type="button">换一张图</button>
+          <button class="mistake-button" id="mistake-abandon-2" type="button">放弃</button>
+        </div>
+      </div>
+
+      <p class="mistake-status" id="mistake-status" role="status" hidden></p>
+    </section>
 
     <main class="chat-log" id="chat-log" role="log" aria-label="对话记录" aria-live="polite">
       <div class="welcome" id="welcome">
@@ -70,7 +122,7 @@
     </form>
 
     <footer class="app-footer">
-      <span>V0.4 学习记录</span>
+      <span>V0.6.8 学习记录</span>
       <span class="app-footer-sep" aria-hidden="true">·</span>
       <span id="footer-api">-</span>
     </footer>

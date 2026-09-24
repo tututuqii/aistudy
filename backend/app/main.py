@@ -13,9 +13,11 @@ uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
 - `http://127.0.0.1:8000/` 直接打开前端聊天页面（同源托管，推荐）
 - `http://127.0.0.1:8000/api/health` 健康检查
 - `http://127.0.0.1:8000/api/sessions` 开始 / 结束学习、读取记录（V0.4）
-- `http://127.0.0.1:8000/api/chat` 向本地 Qwen 提问（一次性返回）
+- `http://127.0.0.1:8000/api/chat` 向本地 Qwen 提问（一次性返回；V0.6.6 起带教学链路）
 - `http://127.0.0.1:8000/api/chat/stream` 同上，SSE 流式返回
-- `http://127.0.0.1:8000/api/classify` 问题分类（V0.5，只读，不影响回答方式）
+- `http://127.0.0.1:8000/api/classify` 问题分类（V0.5，只读；V0.6.6 起也被聊天链路使用）
+- `http://127.0.0.1:8000/api/sessions/{id}/teaching/reset` 重置教学状态（V0.6.3）
+- `http://127.0.0.1:8000/api/mistake/workflows` 图片错题分析（V0.6.7）
 - `http://127.0.0.1:8000/docs` 接口文档
 
 数据库（SQLite）在进程启动时自动建表 / 升级，位置由 `DATABASE_PATH` 决定；
@@ -30,13 +32,14 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api import chat, classify, health, sessions
+from app.api import chat, classify, health, mistake, sessions, teaching
 from app.core.config import Settings, get_settings
 from app.core.errors import register_exception_handlers
 from app.core.frontend import enable_unified_not_found, mount_frontend
 from app.core.logging import configure_logging, get_logger
 from app.core.middleware import RequestContextMiddleware
 from app.db.repository import Repository
+from app.vision.images import ImageStore
 
 logger = get_logger(__name__)
 
@@ -100,14 +103,28 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         purged = repository.purge_empty_sessions()
         if purged:
             logger.info("已清理 %d 个没有消息的空 Session", purged)
+
+        # 错题图片是临时文件，生命周期取最小：确认进入引导后就被删掉。
+        # 这里兜底清掉"传了图就直接关页面"留下的残留（超过 TTL 的那些）——
+        # 与上面清空 Session 是同一个思路：启动时做一次，运行期自然收敛。
+        image_store = ImageStore(
+            settings.mistake_image_path,
+            max_bytes=settings.mistake_image_max_bytes,
+            ttl_seconds=settings.mistake_image_ttl_seconds,
+        )
+        stale = image_store.purge_expired()
+        if stale:
+            logger.info("已清理 %d 张过期的错题图片", stale)
         yield
 
     application = FastAPI(
         title=settings.app_name,
         version=settings.app_version,
         description=(
-            "AI 学习助手后端服务（V0.5：问题分类器 + SQLite 会话记录 + 流式聊天，"
-            "非思考模式）。分类结果本版本不影响回答方式。"
+            "AI 学习助手后端服务（V0.6.7：新增图片错题分析入口——上传 → "
+            "多模态识别 → 学生确认 → 引导订正；V0.6.6 教学引擎已接入问答生成，"
+            "分类 → 教学决策 → Prompt 编译 → 本地模型；V0.5 问题分类器 + "
+            "SQLite 会话记录 + 流式聊天，非思考模式）。"
         ),
         docs_url="/docs",
         redoc_url=None,
@@ -133,6 +150,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(sessions.router, prefix=API_PREFIX)
     application.include_router(chat.router, prefix=API_PREFIX)
     application.include_router(classify.router, prefix=API_PREFIX)
+    application.include_router(teaching.router, prefix=API_PREFIX)
+    application.include_router(mistake.router, prefix=API_PREFIX)
     _serve_frontend(application, settings)
 
     logger.info("应用已创建：%s v%s", settings.app_name, settings.app_version)

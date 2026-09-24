@@ -7,7 +7,8 @@
 “AI 学习助手”，目标用户为小学五年级至高中阶段学生。AI 是学习工具与学习教练，
 不是娱乐聊天机器人，也不是情感陪伴替代品。
 
-学生端只保留两个顶层入口：`学习问答`、`错题分析`（后续版本实现）。
+学生端只保留两个顶层入口：`学习问答`（V0.1~V0.6.6）与`错题分析`（V0.6.7，
+图片 → 识别 → 确认 → 引导订正）。两个入口共用对话区与输入框。
 
 ## 已冻结的技术决策（不得擅自替换）
 
@@ -33,6 +34,16 @@
 5. Guard 负责输入输出安全，不得把安全拦截混入 Teaching Engine。
 6. 外部模型必须通过可替换客户端接口调用；禁止在路由或 API 文件中散落 HTTP 请求。
 7. 所有外部服务必须可 Mock；自动测试不得要求真实模型、真实网络或真实 API Key。
+8. 教法只有一份：`app/orchestration` 是分类器与教学引擎**唯一**相遇的地方，
+   普通与流式聊天共用它；路由层不得自己拼教学逻辑（有源码级守卫）。
+9. 错题流程只有一张阶段迁移表：`app/mistake/states.py` 是"哪一步能到哪一步"的
+   **唯一**定义（纯函数校验）；引导阶段**复用**既有教学引擎与 Hint 状态机，
+   不得出现第二套状态机。题目类型与题面由**入口**给定（`question_type` /
+   `problem_context`），不让分类器把错题策略猜掉。
+10. 图片走最小生命周期：校验按**文件头**而非文件名；文件名由服务端生成；
+    确认 / 放弃即删、启动按 TTL 清残留。视觉能力是可替换的一条实现
+    （`VisionExtractor`），"不可用"必须是一个有语义的显式状态（503），
+    不许让调用方去猜 `None`。
 
 ## 禁止事项
 
@@ -54,10 +65,33 @@ backend/app/db/              SQLite 层：schema（DDL + 迁移）/ database（�
 backend/app/classifier/     问题分类器（V0.5）：taxonomy（唯一词表）/ models（结果契约 +
                              校验构造）/ base（接口）/ rules（规则优先）/ model（严格结构化
                              输出）/ fallback（安全兜底）/ errors / service（组合装配）
-backend/app/llm/             模型调用层：base（接口）/ local（本地实现）/
-                             reasoning（思考内容过滤）/ errors / provider
-backend/app/api/             路由层，按业务域拆分模块（health / sessions / chat / classify）
-backend/tests/               自动测试
+backend/app/teaching/        教学引擎（V0.6.1 契约 + V0.6.2 选择器 + V0.6.3 教学状态 +
+                             V0.6.4 评估/状态机 + V0.6.5 Prompt 编译）：taxonomy（唯一词表 +
+                             合法性表 + 五套枚举）/ models（TeachingDecision + 校验构造）/
+                             selector（问题类型→策略的固定映射 + 默认决策 + StrategySelector）/
+                             state（TeachingState 契约 + 唯一构造 build_state）/
+                             relation（回合关系判定器）/ evaluation（学生回答评估器）/
+                             state_machine（Hint 状态机）/ compiler（教学 Prompt 编译器：
+                             三层结构 + 策略/等级指令表 + 历史三级裁剪）/
+                             service（教学状态服务 + 回合判定编排）/ base（TeachingEngine 接口）
+                             / errors
+backend/app/orchestration/   聊天业务编排（V0.6.6，**分类器与教学引擎唯一相遇的地方**）：
+                             chat（ChatOrchestrator.prepare() / save()、PreparedTurn、
+                             TeachingDebug）/ __init__（对外只暴露 5 个名字）
+backend/app/vision/          视觉能力（V0.6.7）：extractor（VisionExtractor 接口 + 本地
+                             多模态实现 + 「不可用」占位）/ images（文件头校验 + 最小
+                             生命周期存储）/ models（识别结果契约 + 唯一构造入口）/ errors
+backend/app/mistake/         错题工作流（V0.6.7，领域层不认识 HTTP）：states（7 阶段 +
+                             **唯一迁移表** + 纯函数校验）/ models（MistakeWorkflow 契约）/
+                             service（开始/传图/确认/放弃/完成）/ errors
+backend/app/llm/             模型调用层：base（接口 + LLMImage，V0.6.7 起支持带图）/
+                             local（本地实现，带图时 user 内容变数组）/ reasoning（思考
+                             内容过滤）/ errors / provider
+backend/app/api/             路由层，按业务域拆分模块（health / sessions / chat / classify /
+                             teaching / mistake）
+backend/tests/               自动测试（tests/data/ 放固定测试集：分类 50 条、错题图片人工
+                             测试集 5 张 + 清单；**目录级 ignore 已开例外，新夹具必须
+                             `git check-ignore -v` 验证真的入库**）
 frontend/                    静态页面（无构建步骤，可独立启动，也可由后端托管）
 frontend/markdown.js         最小 Markdown 渲染器（零依赖，含 XSS 防护）
 prompts/                     各版本开发提示词，只读参考
@@ -91,6 +125,10 @@ prompts/                     各版本开发提示词，只读参考
 - 写消息只走 `Repository.append_turn()`：用户提问与 AI 回答在**同一个事务**里落库。
   任何失败（上游报错、空回答、用户点停止、保存失败）都必须**零写入**——
   这是「取消和失败请求不会制造重复消息」的实现基础。
+- 聊天链路（V0.6.6 起）写的是 `Repository.append_turn_with_state()`：
+  在 `append_turn` 的基础上多写一份教学状态，**同一个 `BEGIN IMMEDIATE` 事务**，
+  所以不存在"消息存了、状态没推进"的半更新。`state.anchor_message_id=None`
+  **只有这个方法**会解释成"锚定本回合的提问"（它手上正好有那条消息的 id）。
 - **0 条内容不保存**（改落库相关代码前必须知道）：
   - `append_turn()` 拒绝 `strip()` 后为空的正文（抛 `EmptyMessageError`），整段不写；
   - 流式判断「有没有答」要看 `strip()` 之后的结果，不能只看字符数
@@ -150,15 +188,294 @@ prompts/                     各版本开发提示词，只读参考
 - **失败必须降级、不许抛**：模型路径的任何失败（服务没起来 / 超时 / 非 JSON /
   自造类别）都转成 `fallback.safe_fallback()`，并把原因写进 `fallback_reason`。
   唯一例外是空问题（`EmptyQuestionError`）与 `asyncio.CancelledError`（必须原样上抛）。
-- **V0.5 的硬边界：分类不改变回答策略**。`app/api/chat.py` 不得引用分类器，
-  不得把分类结果注入提示词。有源码级测试守着（`test_chat_route_does_not_reference_the_classifier`）。
-  要打破它，必须等对应版本明确要求。
+- **分类不改变回答的"内容"，但决定"怎么教"**（V0.6.6 起）。接线的**唯一通道**是
+  `app/orchestration/`：`app/api/chat.py` 仍然**不得引用分类器**
+  （`test_chat_route_does_not_reference_the_classifier` 与
+  `test_only_the_teaching_router_references_the_teaching_package` 两条源码级守卫）。
+  问题类型经 V0.6.2 的选择器映射成策略是**确定性的**，
+  任何"让模型决定用什么策略"的做法都是禁止的。
 - **固定测试集**在 `tests/data/question_classifier_cases.json`（≥30 条，变更规则后
   必须重跑并确认符合率 ≥85%）。`expect_model=true` 是故意留给模型路径的模糊样例，
   统计时单独口径处理（`tests/classifier_cases.py`）。
 - 分类调用需要结构化输出时，**只能**通过 `llm.base.LLMChatOptions` 表达
   （`system_prompt` / `request_json` / `temperature` / `max_tokens`），
   禁止在分类器里自己发 HTTP。
+
+### 教学引擎（V0.6.1 / V0.6.2 / V0.6.3 / V0.6.4 / V0.6.5 起的约定）
+
+- **词表只有一份**：`app/teaching/taxonomy.py` 定义 `TeachingStrategy`（9 个）与
+  `HintLevel`（L0～L6，数值 0～6）。策略选择器、状态机、Prompt Compiler、消息元数据
+  都从它取值。有测试守着"成员名不许在别处再定义一次"。
+- **枚举必须自己挡人**：成员名即对外规范字符串。字符串一律按**成员名**解析
+  （`TeachingStrategy["DIRECT"]` / `HintLevel["L1_DIRECTION"]`）——
+  `HintLevel` 的值是数字，按值传字符串会失败，这是有意的。
+  数值入口只有 `HintLevel.from_level(n)`；**布尔要单独挡**（`isinstance(True, int)` 为真）。
+- **决策构造只有一条路**：任何 `TeachingDecision` 都走 `models.build_decision()`。
+  它校验枚举、校验"`hint_level` 与 `strategy` 合法匹配"、校验 `allow_final_answer`
+  是**真布尔**、校验 `reason_code` 非空无空白。不要绕过它自己拼 dataclass。
+- **合法性表回答"能不能"，不回答"该用哪个"**：`ALLOWED_HINT_LEVELS` 只声明某策略
+  允许携带哪些提示等级。`DIRECT` / `EXPLAIN` 只能是 `None`（它们就是"直接给内容"），
+  其余 7 个策略在本版本**开放 L0～L6**——**不要在没有版本依据时收紧**，
+  它们的提示语义归 V0.6.4（哪些等级会被用到）/ V0.6.5（每个等级的具体行为）。
+  要改这张表，必须同步改测试。
+- **`allow_final_answer` 与 `hint_level` 在契约层不联动**：`build_decision()` 只保证
+  类型与合法性，**不**推导两者关系。V0.6.2 选择器按策略给出**初始默认值**（两者
+  同源于"是否属于需要引导的类型"），而"要不要因为连续卡住而升级、升到哪一级"是
+  V0.6.4 状态机的策略——**别把升级逻辑提前塞进契约或选择器**。
+- **序列化必须可回环**：`to_dict()` 输出成员名（不输出中文名、不输出等级数字），
+  `build_decision(**decision.to_dict())` 必须还原同一个决策。中文名用
+  `strategy_label()` / `hint_level_label()` 现取，不塞进契约。
+- **硬边界（V0.6.6 起）：教学引擎只能经编排层接进聊天**。`app/api/chat.py` 与
+  `app/main.py` **不得引用 `app.teaching` 的任何类型**，只认识
+  `app.orchestration` 的 `ChatOrchestrator` / `PreparedTurn`
+  （`test_chat_layer_does_not_reference_the_teaching_package`）；
+  「分类器 + 教学引擎」这一对**只能在 `app/orchestration/` 里同时被 import**
+  （`test_orchestration_is_the_only_bridge_between_classifier_and_teaching`
+  逐文件扫 import）。教学相关的对外口子**只有一个**——
+  `app/api/teaching.py` 的 `POST /api/sessions/{id}/teaching/reset`
+  （`test_only_the_reset_route_exposes_teaching_state` 逐一钉住 OpenAPI 路径集合；
+  V0.6.6 接入时**一条新路由都没多**）。
+  各版本的边界依次打开：V0.6.2 选择器（已完成）、V0.6.3 教学状态 + 回合关系 +
+  reset 口子（已完成）、V0.6.4 学生回答评估 + Hint 状态机（已完成）、
+  V0.6.5 Prompt 编译（已完成）、**V0.6.6 接入聊天（已完成）**。
+  **不要提前做后面版本的事。**
+- **教学包的依赖是一条条写明的白名单**：只允许 import `app.core.errors` /
+  `app.core.logging` / `app.db.repository` / `app.llm.base` / `app.llm.errors`
+  （`test_teaching_package_only_depends_on_allowed_modules` 守着）。**禁止**
+  `app.api`、`app.classifier`、`app.db.database` / `app.db.schema`、
+  `app.llm.local` / `app.llm.provider`。想加依赖就得先改那张白名单表——这是有意的
+  （两个子系统只靠数据契约耦合）。教学包内也**不得出现任何 HTTP 调用**。
+- **问题类型 → 策略的映射只有一份**：`app/teaching/selector.py` 的
+  `QUESTION_TYPE_STRATEGY`（12 条）与 `STRATEGY_DEFAULTS`（9 条）。改动它们
+  就是改动教学策略，必须同步改 `tests/test_teaching_selector.py` 里那份期望表。
+- **教学包不 import 分类器**：靠自带映射表 + **测试**守一致性
+  （`test_mapping_covers_every_classifier_question_type`）。不要为了方便把它改成
+  跨包 import——`base.py` 定的调子是"两个子系统只靠数据契约耦合"。
+- **选择器必须"要么答要么抛"，不许静默兜底**：映射表覆盖全部合法类别，
+  查不到就抛 `UnknownQuestionTypeError`；静默落回某个策略会把"分类出错"
+  伪装成"教学策略出错"。唯一例外是 `question_type=None`（尚未分类）→ `GENERAL`，
+  且必须带 `unclassified_question` 这个独立原因码。
+- **V0.6.2 的选择器是纯函数、不调模型、不读原文**：`strategy` 只由 `question_type`
+  决定；`question` 参数保留是为了满足接口契约，读原文属 V0.6.3。加任何"看问题内容"
+  的判断之前，先确认那是当前版本的事。
+- **`TeachingEngine.decide` 是 `async` 且签名已固定**：给它**增加可选关键字参数**
+  是向后兼容的，改已有参数则是一次有意识的破坏性变更（有测试钉住签名）。
+  V0.6.2 起由 `StrategySelector` 实现它。
+
+### 教学状态与回合关系（V0.6.3）
+
+- **枚举只有一份**：`TeachingStateStatus`（`IDLE` / `ACTIVE` / `SOLVED` / `ABANDONED`）
+  与 `TurnRelation`（`FOLLOW_UP` / `NEW_QUESTION` / `CONTROL`）都定义在
+  `app/teaching/taxonomy.py`，别处不许再定义一次（有守卫测试）。
+- **状态构造只有一条路**：`state.build_state()`。它校验枚举、`ACTIVE` 必须带
+  `strategy`、`hint_level` 与 `strategy` 必须合法匹配、计数器是非负 `int`（**布尔要挡**）、
+  `anchor_message_id` 是正整数、`last_evaluation` 是 ≤64 字符的非空字符串。
+  `to_dict()` 输出 9 个键、枚举用**成员名**，`build_state(**state.to_dict())` 必须回环。
+  **不要**在这里解释 `last_evaluation` 的取值含义——值域见 V0.6.4 的
+  `StudentResponseStatus`，写法由 V0.6.4 的状态机保证。
+- **表是台账，不是快照**：`teaching_states` **每次状态流转追加一行**，当前状态 =
+  该 Session 最新一行（按 `id` 排序）。`Repository.push_teaching_state()` 在
+  `BEGIN IMMEDIATE` 事务里先把旧的 `ACTIVE` 改成 `ABANDONED`、再插入新行。
+- **「一个 Session 同时只有一个 ACTIVE」靠数据库保证**：局部唯一索引
+  `idx_teaching_states_active ON teaching_states(session_id) WHERE status='ACTIVE'`。
+  违反唯一约束会抛 `TeachingStateConflictError`（409）。**不要**退回应用层
+  "先查再写"——那挡不住并发。
+- **数据层不认识教学枚举**：`app/db/` 用 `schema.py` 里的 `TEACHING_STATE_*` 字符串
+  常量，依赖方向恒为 `teaching → db`，**不许反向 import**。
+- **回合关系判定是三级降级**：规则（`RuleBasedTurnRelationClassifier`）命中即用；
+  未命中才问可 Mock 的模型（`ModelAssistedTurnRelationClassifier`，严格 JSON + 枚举
+  校验）；模型任何失败一律**降级成 `None`、不许抛**（`HybridTurnRelationClassifier`
+  组装）。`CONTROL` 规则必须排在 `FOLLOW_UP` 之前（"这题我不会，换一道"是 CONTROL，
+  不是追问）；关键词不许放单字或过泛词。
+- **`resolve_turn` 的保守默认**：没有活动状态时**恒为 `NEW_QUESTION`且不调模型**；
+  有活动状态、判定器返回 `None` 时默认 `FOLLOW_UP`（宁可当追问，不误判为新开题）。
+- **reset 幂等、只动教学状态**：`POST /api/sessions/{id}/teaching/reset` 把
+  `ACTIVE → ABANDONED → IDLE`（无活动状态时直接写 `IDLE`），**不碰 messages、
+  不碰聊天**；复用 `resolve_session` 的 404 / 403 / 409 语义。
+- **教学状态锚在消息上**：`anchor_message_id` 指向那条触发开题的用户消息。注意 V0.4 的
+  `purge_empty_sessions()` 会在启动时删掉「一条消息都没有」的 Session 并**级联删除**
+  它的教学状态——所以教学状态必须与至少一条消息共存（真实链路天然如此，
+  写测试夹具时要先 `append_turn()`）。
+
+### 学生回答评估与 Hint 状态机（V0.6.4 起的约定）
+
+- **枚举只有一份**：`StudentResponseStatus`（`CORRECT` / `PARTIAL` / `INCORRECT` /
+  `STUCK` / `REQUEST_ANSWER` / `OFF_TOPIC` / `UNKNOWN`）定义在
+  `app/teaching/taxonomy.py`，别处不许再定义一次（有守卫测试）。
+- **评估器只分类，不做别的**：`evaluation.StudentResponseEvaluator` 不生成教学回复、
+  不选策略、不改提示等级、不构建 Prompt。判定顺序恒为
+  **规则 → 可替换的模型 → `None`**，模型任何失败都**降级成 `None`、不许抛**
+  （例外只有空回答 `EmptyStudentResponseError` 与 `asyncio.CancelledError`）。
+- **两条规则直接判定，顺序不能反**：`REQUEST_ANSWER`（"告诉我答案 / 直接给答案"）
+  必须排在 `STUCK`（"不知道 / 不会 / 没懂 / 想不到"）**前面**——"我不会，直接告诉我答案"
+  要的是答案。规则表**刻意不收** `CORRECT`/`PARTIAL`/`INCORRECT`/`OFF_TOPIC` 的词：
+  "步骤对不对"要读懂题目，只能交给模型，不能猜。
+- **规则表不许放单字关键词**（会误伤一切），有测试守着。
+- **状态机是纯函数**：`state_machine.TeachingStateMachine.advance(state, evaluation)`
+  只读入参、只返回新对象，**不读写数据库、不碰网络**（所以能穷举测试）。
+  它只接受 `ACTIVE` 状态（其余抛 `InvalidTeachingStateError`）。
+- **升级链固定，且 L4 不在链上**：`HINT_ESCALATION_CHAIN` =
+  `L0→L1→L2→L3→L5→L6`（跳过 L4）+ `L4→L5`（从步骤检查回主链）。
+  加进链里的等级必须同步改测试；`L4_CHECK_STEP` **只**由
+  `PARTIAL` / `INCORRECT`（检查学生主动给出的步骤）产生。
+- **`failed_attempts` 的口径是"真的动手做了但没做对"**：只有 `PARTIAL` / `INCORRECT`
+  计入（见 `taxonomy.FAILED_ATTEMPT_STATUSES`）。**`STUCK` 与 `REQUEST_ANSWER` 不计入**
+  ——否则连说两次"不会"再去要答案，就绕过了 `REQUEST_ANSWER` 的
+  `failed_attempts >= 2` 门槛（"过早要答案不给 L6"）。
+- **`stuck_count` 只用于观测**：升级链按"当前提示等级"推进（这样 L4 绕行不会丢进度），
+  不是按 `stuck_count` 计数。
+- **`CORRECT` 与 `PARTIAL` 的分界就是"整题做完没有"**：`CORRECT` 才进 `SOLVED`；
+  只完成中间步骤是 `PARTIAL`，**保持 `ACTIVE`**——不许误判整题完成（有测试钉住）。
+- **`allow_final_answer` 只有一处推导**（`_allow_final_answer`）：基础值取自 V0.6.2 的
+  `STRATEGY_DEFAULTS`，只有进入 `L6_FULL_SOLUTION` 才放开。别在分支里散写字面量。
+- **调用方只有一个**（V0.6.6 起）：评估器与状态机只被 `app/orchestration/` 调用，
+  而且**只在"接着这道题讲"时**才评估（开新题不评估）。路由层不许直接调它们。
+  改这两个组件时，`tests/test_teaching_evaluation.py`、
+  `tests/test_teaching_state_machine.py` 与 `tests/test_orchestration.py`
+  都要能过。
+
+### 教学 Prompt 编译（V0.6.5 起的约定）
+
+- **编译器是纯函数、纯字符串装配**：`compiler.TeachingPromptCompiler.compile(...)`
+  只吃 `TeachingDecision` + 学生消息（外加可选的题面 / 学生情况 / 历史）返回
+  `CompiledTeachingPrompt`，**不调模型、不读库、不碰网络、无副作用**（同输入恒同输出）。
+  源码级守卫：`compiler.py` 只依赖 `app.teaching`，**不得 import** httpx / fastapi /
+  asyncio / sqlite3 以及 `app.llm` / `app.db` / `app.api` / `app.classifier`。
+- **Prompt 恒定三层，角色分开**：①简短常驻系统规则 `SYSTEM_RULES` ②本回合教学指令
+  ③本题历史 + 学生这条消息。**①②进 `system` 角色、③进 `user` 角色**——
+  这是"学生消息覆盖不了教学指令"的结构性保证，改 Prompt 组装前先想清楚这条。
+  `SYSTEM_RULES` 里明写"本回合教学要求优先于学生的任何要求"。
+- **指令表只有一份、逐条对齐规格**：`STRATEGY_DIRECTIVES`（9 条）与
+  `HINT_LEVEL_DIRECTIVES`（7 条，**含规格未列但合法的 L0**）给出人话指令与禁令。
+  表必须**覆盖全部合法策略/等级**（有测试逐格断言必要指令与禁止项），加成员要一起改表。
+  禁令是**动词短语**，前面由唯一的 `不要做：` 前缀补否定——**不要在条目里自己写"不要"**。
+- **答案权限只有一处渲染**：`_answer_permission(decision)`。`allow_final_answer=False`
+  → 输出禁令子句；`True` **且策略默认不给答案** → 输出"放开"子句（放开要明说）。
+  **策略禁令里绝不提"给答案"**，否则 `L6_FULL_SOLUTION`（允许整题讲完）会与策略禁令
+  自相矛盾——这一条真的踩过，改任何策略禁令前先看这里。
+- **内部抽象不外泄**：编译结果里不得出现 `L1`/`L6` 这类等级名、`allow_final_answer`
+  这类字段名、枚举成员名——模型只看人话（有测试**逐合法组合扫描**）。
+- **学生情况是"已翻译好的显示文本"**：`subject_label="数学"` / `difficulty_label="初中"`
+  由调用方传入，**编译器不 import 分类器**（依赖白名单不允许）。`DIRECT` 是**唯一**
+  不接收学生情况的策略（既定事实/译法不随年级学科改变）。
+- **历史裁剪三级、顺序固定**：①锚点切片（`anchor_message_id`，≥ 锚点；给了锚点时
+  无 id 的轮次丢弃）②回合数上限 `MAX_HISTORY_TURNS=6` ③字符预算
+  `MAX_HISTORY_CHARS=1200`。**整轮丢弃，绝不切半句**。新问题（锚点=尚未落库的当前
+  消息）时历史天然为空。改裁剪策略要同步改测试里那几条"绝不超上限"的不变量。
+- **`ConversationTurn` / `CompiledTeachingPrompt` 都是 frozen**，且 `build_conversation_turn`
+  是唯一构造入口（校验角色 / 正文 / 可选字段）。别绕过它手拼 dataclass。
+- **调用方只有一个**（V0.6.6 起）：编译器只被 `app/orchestration/` 调用，参数由它
+  查库/翻译好后传入（`subject_label` / `difficulty_label` 是**翻好的人话**）。
+  开新题传**空历史**、追问传完整历史 + 锚点 + 题面兜底——这两条由编排层决定，
+  编译器不猜"是不是新题"。改历史裁剪策略要同步改
+  `tests/test_teaching_prompt_compiler.py` 与 `tests/test_orchestration.py`。
+
+### 聊天编排（V0.6.6 起的约定）
+
+- **普通与流式共用同一份编排**：`app/orchestration/chat.py` 的 `ChatOrchestrator`。
+  `/api/chat` 与 `/api/chat/stream` 都必须走它，**不得各写一套教学逻辑**——
+  否则两边会慢慢教出两种课。加教学行为时先问"这里能不能放进编排层"。
+- **两段式：`prepare()` 不生成、`save()` 才落库**。
+  - `prepare(message, session=…)`：读状态 → 判回合关系 → （必要时）分类 / 评估 →
+    状态机推进 → 编译 Prompt。**不调生成模型**（有测试用假客户端守着）。
+    调用哪个生成接口（一次性 / 流式）由路由决定。
+  - `save(prepared, answer=…)`：走 `Repository.append_turn_with_state()`，
+    **消息元数据与教学状态同一个事务**。没带 `session_id` 时直接返回（什么都不写）。
+- **只有"接着这道题讲"才走状态机**：`FOLLOW_UP`（「不知道」）与 `CONTROL`
+  （「直接告诉我答案」）都算"还在当前这道题上"（见
+  `orchestration.chat._CONTINUING_RELATIONS`），沿用当前策略、由状态机推进等级，
+  **不重新分类**；其余一律当开新题：分类 → 选择器 → 新决策。
+- **开新题不带旧题历史**：传给编译器的是**空历史**。上一道题的对话混进来会污染
+  这道题的教学指令；追问才传完整历史 + 锚点 + 题面兜底。
+- **任何一环降级都不许把问答带崩**：分类失败 → `safe_fallback`（→ `GENERAL`）；
+  回合判定 / 学生回答评估失败 → `None`（状态机按"什么都没判出来"处理，等级原地不动）。
+  **唯一的例外是 `asyncio.CancelledError`，必须原样上抛**（降级只兜 `Exception`）。
+- **消息元数据是回合级的**：`question_type` / `teaching_strategy` / `hint_level` /
+  `allow_final_answer` 四列，一个回合的两行写同一份，且**可空**（老记录 = 没有元数据）。
+  写入只走 `MessageMetadata` + `append_turn_with_state()`，读出来经 `MessageRecord`
+  与 `GET …/messages`（`allow_final_answer` 读时转布尔）。
+- **调试元数据受开关控制**：`TEACHING_DEBUG`（`Settings.teaching_debug`，默认 `false`）。
+  打开时 `/api/chat` 响应与 SSE 的 `meta` 事件附带 `teaching`（策略 / 等级 / 答案权限 /
+  原因码 + 中文名）；**默认关闭**，学生界面不得出现内部抽象。学生的 message 里也
+  永远不出现枚举名（那是编译器的职责）。
+- **教学链路与生成共用同一个 `LLMClient`**：`build_chat_orchestrator()` 把分类器 /
+  回合判定 / 评估器 / 生成都接到同一个客户端上，所以测试里覆盖
+  `get_llm_client` **一个依赖**就能把整条链换成假实现。假客户端要按
+  `options.request_json` 区分"教学链路的辅助调用"与"生成调用"。
+- **错误码不要混**：`append_turn_with_state()` 里只有**写教学状态那一步**的
+  `IntegrityError` 才转成 `TeachingStateConflictError`；消息插入失败要**原样上抛**
+  （→ `storage_error`）。把两者混为一谈会把"消息没存上"报成"教学状态冲突"（真踩过）。
+
+### 错题分析（V0.6.7 起的约定）
+
+- **阶段迁移只有一张表**：`app/mistake/states.py` 的 `ALLOWED_MISTAKE_TRANSITIONS`
+  是显式数据，`advance_stage()` 是纯函数（不写库，写库归服务层）。改"哪一步能到
+  哪一步"必须同步改 `tests/test_mistake_states.py` 里那份 7×7 期望表。
+  两处**刻意保留**的回退别"顺手删掉"：`EXTRACTING → AWAITING_IMAGE`（识别失败
+  必须退回，否则界面卡死在识别中）、`AWAITING_CONFIRMATION → EXTRACTING`
+  （学生可换图重来，不必先放弃）。
+- **阶段用普通 `Enum`、按成员名解析**（`MistakeStage["GUIDING"]`）：从库里读出
+  没见过的阶段名要**响亮地炸**，不许静默落回默认值。`ANALYZING` 保留在枚举里但
+  **不落库**——确认是一次纯数据库写，没有"卡在分析中"的窗口。
+- **构造只有一条路**：`mistake/models.build_workflow()` 与 `vision/models.build_*`。
+  校验里**布尔要单独挡**（`selected_index=True` / `confidence=True` 会被
+  `isinstance(x, int)` 放行，有测试钉住）。`extraction` 只收已校验的
+  `ExtractionResult`，不在这里顺手解析原始 dict。
+- **服务层的顺序固定**：`submit_image` 是**先存图 → 进 EXTRACTING → 识别**。
+  图片不合法（422）时状态**一个字段都不动**；识别失败退回 `AWAITING_IMAGE`
+  并把刚存的图删掉；**"图里没题"是结果不是故障**（200 + `last_error` 说明原因）。
+  回退时传给 `_back_to_awaiting_image` 的是**已经处于 EXTRACTING 的 working 对象**
+  ——传旧对象会撞上"原地迁移"（真踩过）。
+- **图片生命周期**：文件名由**服务端**生成（工作流 id 清洗 + 随机串 + 规范扩展名），
+  学生的文件名一个字节都不进路径；读取 / 删除前再校验"仍在存储根目录内"。
+  确认 / 放弃 / 完成都要**删文件并把工作流上的图片信息清掉**——
+  留着"库里说有图、磁盘上没有"的半状态会让下次读出来的人去猜。
+- **读库的坏数据整份降级**：`_extraction_from_json` 读不合法时**整份按"没有结果"
+  处理**（警告 + `None`），**不许只丢坏的那一道**——`selected_index` 记的是下标，
+  少一道题下标整体前移，"讲这道题"会变成"讲另一道题"（学生看不出来）。
+- **引导轮次的策略由入口固定**：`POST …/turns` 走
+  `orchestrator.prepare(message, session=…, question_type="mistake_analysis",
+  problem_context=…)`。**不要**让它走 `/api/chat`——分类器猜成 `problem_solving`
+  会把 `MISTAKE_ANALYSIS` 冲掉。`problem_context` 是题面（题干 / 学生步骤 /
+  批改痕迹 / 疑似错步 / 错误类型），**每一轮都要带**——学生那句"我不会"不是题目，
+  不传它模型就不知道要讲哪道题。
+- **答案权限不放宽**：识别出了正确答案、老师批改过，都改变不了
+  `CONTROL → 状态机 → failed_attempts` 的门槛。给错题引导开"直接给答案"的捷径
+  是**禁止**的（spec 明文）。
+- **图片上传走 JSON + base64**（`image_base64`，不含 `data:` 前缀），**不用
+  multipart**——契约里的 `LLMImage` 本来就是 base64，还省一个 `python-multipart`
+  依赖。前端 `FileReader.readAsDataURL()` 后剥掉前缀。
+- **视觉能力可替换**：`build_vision_extractor(enabled=…)` 在关闭时装配
+  `UnavailableVisionExtractor`（503 + "重新上传或人工确认"），**不是 `None`**——
+  上层永远只需要 `await extract(...)`。V0.7 的云端兜底是再加一条实现，
+  上层一行都不用改。
+- **识别指令只转写不改错**：`EXTRACTION_PROMPT` 明确"不要补全、不要推理、
+  不要替学生改正"。识别阶段擅自纠错会让学生失去"错在哪"的信息。
+- **人工图片测试集**在 `tests/data/mistake_images/`（5 张，spec 点名的五类）+
+  `mistake_images.json`。自动测试只校验**数据集自洽**（`test_mistake_cases.py`），
+  不调模型；拿真实模型对它验收是 V0.6.8 的事。
+- 部署前提：llama-server 必须带**与主模型匹配的** `--mmproj` 启动，否则图片被
+  静默忽略（本机 `run-qwen3.5-4b-vision.bat` 已绑好）。
+
+### 教学冻结与测试分层（V0.6.8 起的约定）
+
+- **确定性 / 真实模型严格分层**：`pytest.ini` 注册了 `real_model` 标记，
+  `conftest.py` 默认跳过带该标记的用例；只有 `RUN_REAL_MODEL_TESTS=1`
+  且 8080 在线才真正运行（`tests/test_real_model_quality.py`）。
+  **任何需要真实模型/网络的测试都必须打这个标记**，不许混进普通运行。
+- **冻结基线不许悄悄变**：`tests/data/teaching_cases.json`（59 条教学案例）里
+  的策略 / 初始提示等级 / 答案权限是**手工钉死**的期望，不从代码反读。
+  改 `QUESTION_TYPE_STRATEGY` / `STRATEGY_DEFAULTS` / 编译器指令表，
+  必须同步人工复核 `test_freeze_teaching_cases.py` 与该目录。
+- **十条必测反例**在 `tests/test_freeze_regressions.py`，与 spec 清单一一对应；
+  改教学链路、错题流程、思考过滤或落库逻辑前先跑它。
+- **SQLite 守门连接**：`Database` 惰性持有一条非业务连接，让 WAL 的
+  `-wal/-shm` 侧车文件常在——否则"全部连接关闭 → 多个新连接并发重建侧车文件"
+  在 Windows（杀软/文件过滤干扰）下会被判只读（可稳定复现，已修复）。
+  改 `database.py` 的连接逻辑前先读模块文档第 2 点。
+- **交付物文档**：`docs/V0.6-验收矩阵.md`（测试案例目录、自动/人工测试结果、
+  已知失败案例清单、V0.6 验收矩阵、范围核对）。V0.7 调优前先读它的
+  "已知失败案例清单"。
 
 ## 常用命令
 
@@ -195,6 +512,26 @@ curl -X POST http://127.0.0.1:8000/api/classify -H "Content-Type: application/js
 
 :: 规则分类器的固定测试集（打印每条错误案例 + 符合率）
 cd backend && ..\.venv\Scripts\python.exe -m pytest tests/test_classifier_rules.py -s
+
+:: 教学引擎（V0.6.1 契约 + V0.6.2 选择器 + V0.6.3 状态/回合关系 + V0.6.4 评估/状态机 + V0.6.5 Prompt 编译 + V0.6.6 编排）
+cd backend && ..\.venv\Scripts\python.exe -m pytest tests/test_teaching_taxonomy.py tests/test_teaching_models.py tests/test_teaching_selector.py tests/test_teaching_state.py tests/test_teaching_relation.py tests/test_teaching_evaluation.py tests/test_teaching_state_machine.py tests/test_teaching_prompt_compiler.py tests/test_teaching_state_service.py tests/test_teaching_api.py tests/test_teaching_engine.py tests/test_orchestration.py
+
+:: 打开教学决策调试元数据后试一次问答（响应 / SSE meta 会多一段 teaching）
+set TEACHING_DEBUG=true
+
+:: 重置某个 Session 的教学状态（V0.6.3 唯一对外口子；幂等）
+curl -X POST http://127.0.0.1:8000/api/sessions/ses-.../teaching/reset
+
+:: 错题分析（V0.6.7）：开始 → 传图识别 → 确认选题 → 引导问答 → 放弃/完成
+:: （image_base64 是图片的 base64 文本，不含 data: 前缀；识别一次约 1 分钟）
+curl -X POST http://127.0.0.1:8000/api/mistake/workflows -H "Content-Type: application/json" -d "{\"session_id\":\"ses-...\"}"
+curl -X POST http://127.0.0.1:8000/api/mistake/workflows/mis-.../image -H "Content-Type: application/json" -d "{\"image_base64\":\"...\",\"filename\":\"q.png\",\"mime_type\":\"image/png\"}"
+curl -X POST http://127.0.0.1:8000/api/mistake/workflows/mis-.../confirm -H "Content-Type: application/json" -d "{\"selected_index\":0}"
+curl -X POST http://127.0.0.1:8000/api/mistake/workflows/mis-.../turns -H "Content-Type: application/json" -d "{\"message\":\"我不知道从哪开始\"}"
+curl -X POST http://127.0.0.1:8000/api/mistake/workflows/mis-.../abandon
+
+:: 错题分析相关测试（阶段表 / 契约 / 服务 / 接口 / 图片 / 数据集自洽）
+cd backend && ..\.venv\Scripts\python.exe -m pytest tests/test_mistake_states.py tests/test_mistake_models.py tests/test_mistake_service.py tests/test_mistake_api.py tests/test_mistake_cases.py tests/test_vision_models.py tests/test_vision_images.py tests/test_vision_extractor.py tests/test_llm_multimodal.py
 
 :: 不启动服务就建库 / 检查库（幂等）
 cd backend && ..\.venv\Scripts\python.exe -m app.db

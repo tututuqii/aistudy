@@ -42,7 +42,19 @@ SESSIONS_PATH = "/api/sessions"
 
 
 class ScriptedLLMClient(LLMClient):
-    """按脚本产出回答的假客户端；`chat()` 与 `astream()` 共用一份脚本。"""
+    """按脚本产出回答的假客户端；`chat()` 与 `astream()` 共用一份脚本。
+
+    V0.6.6 起，生成用的那个客户端**同时也是教学链路**（回合判定 / 分类 /
+    学生回答评估）用的客户端。为了让"落库"这批用例的断言仍然只在讲"生成"，
+    这里把两类调用分开记：
+
+    - `received`：**生成**调用（真正要给学生看的回答）。与 V0.4/V0.5 时同义，
+      所以 `received == []`（"连模型都不该碰"）与 `len(received) == 10`
+      （"10 轮各生成一次"）这类断言原样成立；
+    - `auxiliary`：教学链路的**辅助**调用（都带 `request_json=True`）。
+      它们拿到的是非 JSON（或空）回答，于是分类器 / 判定器 / 评估器自然走
+      安全兜底——这正是没有真模型时希望发生的事。
+    """
 
     provider = "local"
     model_name = MODEL
@@ -60,15 +72,28 @@ class ScriptedLLMClient(LLMClient):
         self._error = error
         self._error_after = error_after
         self.received: list[str] = []
+        self.auxiliary: list[str] = []
         self.closed = False
 
-    async def chat(self, message: str) -> LLMReply:
+    @staticmethod
+    def _is_auxiliary(options: object) -> bool:
+        """教学链路的辅助调用一律带 `request_json=True`；生成长回答不带。"""
+        return bool(getattr(options, "request_json", False))
+
+    async def chat(self, message: str, *, options: object = None) -> LLMReply:
+        if self._is_auxiliary(options):
+            self.auxiliary.append(message)
+            if self._error is not None:
+                raise self._error
+            return LLMReply(reply="", provider=self.provider, model=MODEL)
         self.received.append(message)
         if self._error is not None:
             raise self._error
         return LLMReply(reply=self._reply, provider=self.provider, model=MODEL)
 
-    def astream(self, message: str) -> AsyncIterator[LLMStreamDelta]:
+    def astream(
+        self, message: str, *, options: object = None
+    ) -> AsyncIterator[LLMStreamDelta]:
         async def _generate() -> AsyncIterator[LLMStreamDelta]:
             self.received.append(message)
             try:

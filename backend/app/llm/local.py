@@ -130,13 +130,28 @@ class LocalLLMClient(LLMClient):
         - `stream=False` 走一次性返回，`stream=True` 供 SSE 路由使用；
         - `options.request_json=True` 时要求上游强制输出 JSON 对象
           （llama-server 用语法约束实现，实测 b11100 可用）；
+        - `options.images` 非空时把用户消息变成「文字 + 图片」数组（V0.6.7），
+          纯文本调用仍走原来的字符串形式，行为一个字节都不变；
         - 双保险关闭思考，见模块文档。
         """
-        messages: list[dict[str, str]] = []
+        messages: list[dict[str, Any]] = []
         system_prompt = options.system_prompt.strip() if options else ""
         if system_prompt:
             messages.append({"role": "system", "content": system_prompt})
-        messages.append({"role": "user", "content": message})
+
+        images = options.images if options is not None else ()
+        if images:
+            # 带图时 user 的 content 必须是数组：先文字、后图片（与 llama-server
+            # 的多模态模板一致）。图片走 data URI，不依赖任何外部可访问的 URL，
+            # 所以本机不暴露文件服务也不会失效。
+            user_content: list[dict[str, Any]] = [{"type": "text", "text": message}]
+            user_content.extend(
+                {"type": "image_url", "image_url": {"url": image.data_uri}}
+                for image in images
+            )
+            messages.append({"role": "user", "content": user_content})
+        else:
+            messages.append({"role": "user", "content": message})
 
         temperature = (
             options.temperature
@@ -249,11 +264,15 @@ class LocalLLMClient(LLMClient):
         )
         return LLMReply(reply=reply_text, provider=self.provider, model=model_name)
 
-    async def astream(self, message: str) -> AsyncIterator[LLMStreamDelta]:
+    async def astream(
+        self, message: str, *, options: LLMChatOptions | None = None
+    ) -> AsyncIterator[LLMStreamDelta]:
         """流式返回最终回答的增量。
 
         与 `chat()` 共用请求参数（非思考模式双保险）与思考内容过滤器，区别是
-        过滤按增量进行。实测的帧序列见模块文档字符串。三个关键处理：
+        过滤按增量进行。V0.6.6 起同样接受 `options`——教学 Prompt 的
+        "系统规则 + 本回合教学指令"要作为 system 消息发出，不能拼进用户消息。
+        实测的帧序列见模块文档字符串。三个关键处理：
 
         1. 首帧只有 `delta.role`、`content` 为 `null`，不会产出任何增量；
         2. `finish_reason` 只在最后一帧出现，单独作为一个增量产出，
@@ -261,7 +280,7 @@ class LocalLLMClient(LLMClient):
         3. 流结束时**既没有 `finish_reason` 也没有 `[DONE]`**，判定为上游中途
            断开，抛 `LLMUpstreamCancelledError`——绝不把半截回答当完整回答。
         """
-        payload = self.build_payload(message, stream=True)
+        payload = self.build_payload(message, stream=True, options=options)
 
         filter_ = StreamingReasoningFilter()
         saw_done = False

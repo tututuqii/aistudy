@@ -99,6 +99,60 @@ def test_settings_singleton_is_cached() -> None:
     get_settings.cache_clear()
 
 
+# ---------------------------------------------------------------- 错题分析（V0.6.7）
+
+
+def test_vision_and_mistake_defaults_are_usable() -> None:
+    """新配置项的默认值就是"开箱即用"：视觉开启、阈值 0.6、图片 10 MB / 2 小时。"""
+    settings = Settings(_env_file=None)  # type: ignore[call-arg]
+
+    assert settings.vision_enabled is True
+    assert settings.vision_low_confidence_threshold == 0.6
+    assert settings.mistake_image_dir == "data/mistake_images"
+    assert settings.mistake_image_max_bytes == 10 * 1024 * 1024
+    assert settings.mistake_image_ttl_seconds == 2 * 60 * 60
+
+
+def test_vision_toggle_via_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    """`VISION_ENABLED=false` 必须真的能关掉视觉能力（装配层按它选实现）。"""
+    monkeypatch.setenv("VISION_ENABLED", "false")
+    monkeypatch.setenv("VISION_LOW_CONFIDENCE_THRESHOLD", "0.75")
+
+    settings = Settings(_env_file=None)  # type: ignore[call-arg]
+
+    assert settings.vision_enabled is False
+    assert settings.vision_low_confidence_threshold == 0.75
+
+
+def test_mistake_image_path_resolves_relative_to_backend(tmp_path) -> None:  # type: ignore[no-untyped-def]
+    """相对路径按 `backend/` 解析（与 `database_path` 同一规矩），不许各猜各的。"""
+    settings = Settings(_env_file=None, mistake_image_dir="data/mistake_images")  # type: ignore[call-arg]
+
+    assert settings.mistake_image_path.is_absolute()
+    assert settings.mistake_image_path.name == "mistake_images"
+
+
+def test_blank_mistake_image_dir_is_rejected() -> None:
+    """".env 里留空要**显式报错**，不能悄悄落回当前目录（与 database_path 同一规矩）。
+    启动就炸好过跑到一半才发现图片全写错了地方。"""
+    with pytest.raises(ValueError):
+        Settings(_env_file=None, mistake_image_dir="  ")  # type: ignore[call-arg]
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"vision_low_confidence_threshold": -0.1},
+        {"vision_low_confidence_threshold": 1.1},
+        {"mistake_image_max_bytes": 0},
+        {"mistake_image_ttl_seconds": 59},  # 下限 60：太短的 TTL 没有意义
+    ],
+)
+def test_invalid_vision_and_mistake_params_are_rejected(overrides: dict) -> None:
+    with pytest.raises(ValueError):
+        Settings(_env_file=None, **overrides)  # type: ignore[call-arg]
+
+
 def test_version_has_a_single_source_of_truth() -> None:
     """版本号只能写在 `app/__init__.py`：配置层必须复用它，不许各写一份。
 

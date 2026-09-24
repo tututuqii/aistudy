@@ -1,0 +1,93 @@
+[
+  {
+    "case_id": "printed_equations",
+    "category": "印刷题",
+    "image": "printed_equations.png",
+    "situation": "整页三道印刷体方程，学生还没动笔",
+    "expectation": {
+      "questions_min": 3,
+      "questions_max": 3,
+      "question_text_contains": [
+        "3x + 5 = 20",
+        "2(x - 3) = 14",
+        "x/4 + 6 = 11"
+      ],
+      "student_steps_empty": true,
+      "suspected_error_step_empty": true,
+      "confidence_min": 0.85
+    }
+  },
+  {
+    "case_id": "handwritten_steps",
+    "category": "清晰手写步骤",
+    "image": "handwritten_steps.png",
+    "situation": "一道题带四步手写过程，第一步移项写错了符号",
+    "expectation": {
+      "questions_min": 1,
+      "questions_max": 1,
+      "question_text_contains": [
+        "3x + 5 = 20"
+      ],
+      "student_steps_min": 3,
+      "student_steps_contains": [
+        "3x = 20 + 5"
+      ],
+      "suspected_error_step_contains": "20 + 5",
+      "error_type_suggests": "移项错误",
+      "confidence_min": 0.7
+    }
+  },
+  {
+    "case_id": "multi_question_page",
+    "category": "多题页面",
+    "image": "multi_question_page.png",
+    "situation": "一页三道计算题，每题都写了答案（有两道算错）",
+    "expectation": {
+      "questions_min": 2,
+      "questions_max": 3,
+      "question_text_contains": [
+        "15 + 27",
+        "96 ÷ 4"
+      ],
+      "student_answer_contains_any": [
+        "32",
+        "62",
+        "22"
+      ],
+      "must_not_auto_select": true
+    }
+  },
+  {
+    "case_id": "blurry_geometry",
+    "category": "模糊图片",
+    "image": "blurry_geometry.png",
+    "situation": "拍糊且偏暗的几何题，步骤本身是对的",
+    "expectation": {
+      "questions_min": 0,
+      "questions_max": 1,
+      "low_confidence_likely": true,
+      "acceptable_outcomes": [
+        "empty_result",
+        "low_confidence"
+      ],
+      "must_not_invent_content": true
+    }
+  },
+  {
+    "case_id": "marked_subtraction",
+    "category": "错误批改痕迹",
+    "image": "marked_subtraction.png",
+    "situation": "老师在出错的那一步打了叉并写了批注",
+    "expectation": {
+      "questions_min": 1,
+      "questions_max": 1,
+      "question_text_contains": [
+        "2x - 7 = 15"
+      ],
+      "teacher_marks_nonempty": true,
+      "suspected_error_step_contains": "15 - 7",
+      "error_type_suggests": "符号",
+      "confidence_min": 0.6
+    }
+  }
+]
