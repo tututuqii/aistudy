@@ -4,7 +4,8 @@
 
 - `TeachingStrategy`（9 个教学策略）与 `HintLevel`（L0～L6）——V0.6.1；
 - `TeachingStateStatus`（4 个教学状态）与 `TurnRelation`（3 种回合关系）——V0.6.3；
-- `StudentResponseStatus`（7 种学生回答状态）——V0.6.4。
+- `StudentResponseStatus`（7 种学生回答状态）——V0.6.4；
+- `TeachingStrictness`（3 档教学严格程度）——V1.0。
 
 V0.6.2 的策略选择器、V0.6.3 的教学状态、V0.6.4 的评估器与状态机、V0.6.5 的
 Prompt Compiler、V0.6.6 的消息元数据都从这里取值。加策略、改提示等级、调状态名，
@@ -301,6 +302,47 @@ FAILED_ATTEMPT_STATUSES: frozenset[StudentResponseStatus] = frozenset(
     }
 )
 
+#: 教学严格程度（V1.0）：家长在配置页面唯一能调节的"教的松紧"。
+#:
+#: 它**只**调节 Hint 升级的节奏（学生要卡住几次、一次升几级），
+#: 不替换 Teaching Engine：策略选择、Prompt 编译、教学状态、
+#: `failed_attempts` 的 L6 门槛都跟它无关。
+#:
+#: `STANDARD` 与 V0.6.4 起冻结的行为**逐格相同**（1 次卡住升 1 级），
+#: 所以"没配置过的家庭"看到的教法与 V0.9 一字不差。
+class TeachingStrictness(Enum):
+    """教学严格程度（固定枚举，3 个；V1.0）。
+
+    成员名就是对外的规范字符串——配置项在数据库与接口里都用它。
+    """
+
+    LENIENT = "LENIENT"
+    STANDARD = "STANDARD"
+    STRICT = "STRICT"
+
+
+#: 全部严格程度，顺序即定义顺序（宽松 → 严格）
+TEACHING_STRICTNESS_LEVELS: tuple[TeachingStrictness, ...] = tuple(TeachingStrictness)
+
+TEACHING_STRICTNESS_LABELS: dict[TeachingStrictness, str] = {
+    TeachingStrictness.LENIENT: "宽松",
+    TeachingStrictness.STANDARD: "标准",
+    TeachingStrictness.STRICT: "严格",
+}
+
+#: 未配置时的默认值。**刻意**是"与既有行为完全相同"的那一档：
+#: 新版本上线不该悄悄改变所有家庭原本的教法节奏。
+DEFAULT_TEACHING_STRICTNESS = TeachingStrictness.STANDARD
+
+
+def strictness_label(strictness: TeachingStrictness) -> str:
+    """严格程度的中文名（只用于展示，不进契约）。"""
+    return TEACHING_STRICTNESS_LABELS[strictness]
+
+
+def is_teaching_strictness(value: object) -> bool:
+    return isinstance(value, TeachingStrictness)
+
 
 # ---------------------------------------------------------------- 取值助手
 
@@ -369,6 +411,7 @@ def student_response_label(status: StudentResponseStatus) -> str:
 
 __all__ = [
     "ALLOWED_HINT_LEVELS",
+    "DEFAULT_TEACHING_STRICTNESS",
     "FAILED_ATTEMPT_STATUSES",
     "HINT_LEVELS",
     "HINT_LEVEL_LABELS",
@@ -381,12 +424,15 @@ __all__ = [
     "STUDENT_RESPONSE_STATUSES",
     "TEACHING_STATUSES",
     "TEACHING_STATUS_LABELS",
+    "TEACHING_STRICTNESS_LABELS",
+    "TEACHING_STRICTNESS_LEVELS",
     "TURN_RELATIONS",
     "TURN_RELATION_LABELS",
     "HintLevel",
     "StudentResponseStatus",
     "TeachingStateStatus",
     "TeachingStrategy",
+    "TeachingStrictness",
     "TurnRelation",
     "hint_level_label",
     "hint_levels_allowed_for",
@@ -395,8 +441,10 @@ __all__ = [
     "is_student_response_status",
     "is_teaching_state_status",
     "is_teaching_strategy",
+    "is_teaching_strictness",
     "is_turn_relation",
     "strategy_label",
+    "strictness_label",
     "student_response_label",
     "teaching_status_label",
     "turn_relation_label",

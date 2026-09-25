@@ -44,28 +44,52 @@ CORRECT 的两种含义
 基础值取自 V0.6.2 的 `STRATEGY_DEFAULTS`（`DIRECT` / `EXPLAIN` 本来就"直接给内容"，
 引导类策略默认不允许），只有进入 L6 时才放开。于是"什么时候可以给完整答案"
 这条规则**只有一处**（`_allow_final_answer`），不散落在各个分支的字面量里。
+
+教学严格程度（V1.0）
+--------------------
+
+`advance(state, evaluation, strictness=…)` 多一个可选入参，它**只**改变
+`STUCK` 这一条分支的节奏（见 `HINT_CADENCES`）：
+
+```text
+宽松 LENIENT   每次卡住沿链前进 2 级    —— 帮助来得更快
+标准 STANDARD  每次卡住沿链前进 1 级    —— 与 V0.6.4 起的冻结行为逐格相同
+严格 STRICT    每 2 次卡住才前进 1 级   —— 先让学生把当前提示再想一遍
+```
+
+它**不**改变：策略选择、`PARTIAL` / `INCORRECT` 进入 L4、`failed_attempts` 的
+计数口径、`REQUEST_ANSWER` 的 L6 门槛、以及任何 Prompt 内容。Teaching Engine
+仍然是那一个 Teaching Engine，家长调节的只是"推得多快"。
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 
-from app.teaching.errors import InvalidStudentResponseError, InvalidTeachingStateError
+from app.teaching.errors import (
+    InvalidStudentResponseError,
+    InvalidTeachingStateError,
+    InvalidTeachingStrictnessError,
+)
 from app.teaching.models import TeachingDecision, build_decision
 from app.teaching.selector import STRATEGY_DEFAULTS
 from app.teaching.state import TeachingState
 from app.teaching.taxonomy import (
     ALLOWED_HINT_LEVELS,
+    DEFAULT_TEACHING_STRICTNESS,
     HintLevel,
     StudentResponseStatus,
     TeachingStateStatus,
     TeachingStrategy,
+    TeachingStrictness,
     is_student_response_status,
+    is_teaching_strictness,
 )
 
 __all__ = [
     "ENTRY_HINT_LEVEL",
     "FINAL_ANSWER_HINT_LEVEL",
+    "HINT_CADENCES",
     "HINT_ESCALATION_CHAIN",
     "REASON_CORRECT",
     "REASON_INCORRECT",
@@ -75,11 +99,13 @@ __all__ = [
     "REASON_REQUEST_GRANTED",
     "REASON_STUCK",
     "REASON_STUCK_EXHAUSTED",
+    "REASON_STUCK_HELD",
     "REASON_STUCK_NO_CHAIN",
     "REASON_UNAVAILABLE",
     "REASON_UNKNOWN",
     "REQUEST_ANSWER_FAILED_ATTEMPTS_THRESHOLD",
     "STEP_CHECK_HINT_LEVEL",
+    "HintCadence",
     "TeachingStateMachine",
     "TeachingTransition",
 ]
@@ -113,6 +139,36 @@ HINT_ESCALATION_CHAIN: dict[HintLevel, HintLevel] = {
 #: 允许进入 L6（完整讲解）所需的 `failed_attempts` 门槛
 REQUEST_ANSWER_FAILED_ATTEMPTS_THRESHOLD = 2
 
+
+@dataclass(frozen=True)
+class HintCadence:
+    """`STUCK` 的升级节奏（V1.0 教学严格程度唯一能影响的东西）。
+
+    - `stuck_per_escalation`：累计几次"卡住"才走一次升级（`1` = 一说不会就升）；
+    - `hint_steps_per_escalation`：这一次升级沿链走几级（`1` = 走一级）。
+
+    两者都**不**触碰 `failed_attempts` 的 L6 门槛，也不改任何一级的提示语义——
+    改的只是"什么时候走到那一级"。
+    """
+
+    stuck_per_escalation: int
+    hint_steps_per_escalation: int
+
+
+#: 三档严格程度对应的节奏。**标准档必须与 V0.6.4 冻结行为逐格相同**，
+#: 否则"什么都没配置"的家庭会被新版本悄悄换掉教法。
+HINT_CADENCES: dict[TeachingStrictness, HintCadence] = {
+    TeachingStrictness.LENIENT: HintCadence(
+        stuck_per_escalation=1, hint_steps_per_escalation=2
+    ),
+    TeachingStrictness.STANDARD: HintCadence(
+        stuck_per_escalation=1, hint_steps_per_escalation=1
+    ),
+    TeachingStrictness.STRICT: HintCadence(
+        stuck_per_escalation=2, hint_steps_per_escalation=1
+    ),
+}
+
 # ------------------------------------------------------------------ 原因码
 
 REASON_CORRECT = "correct_solved"
@@ -121,6 +177,8 @@ REASON_INCORRECT = "incorrect_check_step"
 REASON_STUCK = "stuck_escalated"
 REASON_STUCK_EXHAUSTED = "stuck_chain_exhausted"
 REASON_STUCK_NO_CHAIN = "stuck_no_hint_chain"
+#: 严格档：这一次"卡住"还没攒够升级的次数，先把当前等级的提示再讲一遍
+REASON_STUCK_HELD = "stuck_held"
 REASON_REQUEST_DEFERRED = "request_answer_deferred"
 REASON_REQUEST_GRANTED = "request_answer_granted"
 REASON_OFF_TOPIC = "off_topic"
@@ -175,11 +233,24 @@ def _allow_final_answer(strategy: TeachingStrategy, hint_level: HintLevel | None
     return STRATEGY_DEFAULTS[strategy].allow_final_answer
 
 
-def _escalate(hint_level: HintLevel | None) -> HintLevel:
-    """沿主链升一级；`None`（还没进链）视为从 L1 起步。"""
-    if hint_level is None:
-        return ENTRY_HINT_LEVEL
-    return HINT_ESCALATION_CHAIN[hint_level]
+def _escalate(
+    hint_level: HintLevel | None, *, steps: int = 1
+) -> HintLevel:
+    """沿主链前进 `steps` 级；`None`（还没进链）视为从 L1 起步。
+
+    `steps` 来自 V1.0 的 `HintCadence`，默认 1 级——也就是 V0.6.4 起的原行为。
+    到顶（L6）之后再往前走仍然停在 L6，所以多走几步不会越过链的终点。
+    """
+    current = hint_level
+    advanced = ENTRY_HINT_LEVEL
+    for _ in range(max(1, int(steps))):
+        advanced = (
+            HINT_ESCALATION_CHAIN[current]
+            if current is not None
+            else ENTRY_HINT_LEVEL
+        )
+        current = advanced
+    return advanced
 
 
 def _escalate_below_final(hint_level: HintLevel | None) -> HintLevel:
@@ -210,6 +281,7 @@ class TeachingStateMachine:
         self,
         state: TeachingState,
         evaluation: StudentResponseStatus | None,
+        strictness: TeachingStrictness | None = None,
     ) -> TeachingTransition:
         """根据当前状态与评估结果，算出下一决策与下一状态。
 
@@ -217,6 +289,10 @@ class TeachingStateMachine:
           否则抛 `InvalidTeachingStateError`；
         - `evaluation` 是 `StudentResponseStatus` 成员或 `None`（评估器没判出），
           其余类型抛 `InvalidStudentResponseError`；
+        - `strictness`（V1.0）只影响 `STUCK` 的升级节奏，`None` = 标准档
+          （与不传这个参数的历史行为逐格相同）；传了别的类型直接抛
+          `InvalidTeachingStrictnessError`，不静默回落——静默回落会把
+          "配置写错了"变成"教法悄悄变了"，这两件事都得响亮地失败；
         - 返回值恒为**新对象**，不会改动 `state`。
         """
         if state.status is not TeachingStateStatus.ACTIVE:
@@ -237,6 +313,19 @@ class TeachingStateMachine:
                     "value": type(evaluation).__name__,
                     "allowed": [
                         *[member.name for member in StudentResponseStatus],
+                        "null",
+                    ],
+                    "origin": _ORIGIN,
+                },
+            )
+        if strictness is not None and not is_teaching_strictness(strictness):
+            raise InvalidTeachingStrictnessError(
+                "strictness 必须是 TeachingStrictness 成员或 None",
+                details={
+                    "field": "strictness",
+                    "value": type(strictness).__name__,
+                    "allowed": [
+                        *[member.name for member in TeachingStrictness],
                         "null",
                     ],
                     "origin": _ORIGIN,
@@ -284,14 +373,26 @@ class TeachingStateMachine:
 
         elif evaluation is StudentResponseStatus.STUCK:
             stuck_count += 1
-            if carries_hint:
-                next_hint = _escalate(hint_level)
-                reason_code = (
-                    REASON_STUCK_EXHAUSTED if next_hint is hint_level else REASON_STUCK
-                )
-                hint_level = next_hint
-            else:
+            if not carries_hint:
                 reason_code = REASON_STUCK_NO_CHAIN
+            else:
+                cadence = HINT_CADENCES[
+                    strictness
+                    if strictness is not None
+                    else DEFAULT_TEACHING_STRICTNESS
+                ]
+                if stuck_count % cadence.stuck_per_escalation:
+                    # 严格档：这次卡住先不升级，把当前这一级的提示再讲一遍。
+                    reason_code = REASON_STUCK_HELD
+                else:
+                    next_hint = _escalate(
+                        hint_level,
+                        steps=cadence.hint_steps_per_escalation,
+                    )
+                    reason_code = (
+                        REASON_STUCK_EXHAUSTED if next_hint is hint_level else REASON_STUCK
+                    )
+                    hint_level = next_hint
 
         elif evaluation is StudentResponseStatus.REQUEST_ANSWER:
             if state.failed_attempts >= REQUEST_ANSWER_FAILED_ATTEMPTS_THRESHOLD:

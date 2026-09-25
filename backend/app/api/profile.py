@@ -1,4 +1,4 @@
-"""家长后台接口（V0.9）：学习画像的读取。
+"""家长后台接口（V0.9 读画像，V1.0 起要求家长身份）。
 
 三条路由，职责分明：
 
@@ -9,6 +9,11 @@
 
 统计口径（"今日"、"独立完成"、"知识点粒度"）随响应一起返回（`definitions`），
 页面上直接展示给家长——数字有定义才可核对。所有查询**不经过任何模型**。
+
+V1.0：三条路由全部要求 `require_admin`。学生端页面本来就不调它们（问答题与
+错题流程都不需要画像），所以加鉴权不改变任何学生可见行为；但家长后台的数据
+是"谁的学习记录、卡在哪、错了什么"，一个能背下 `/dashboard` 地址的小学生
+不该读得到它。
 """
 
 from __future__ import annotations
@@ -19,6 +24,7 @@ from typing import Any
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
 
+from app.admin.deps import require_admin
 from app.db.deps import get_student_id
 from app.profile import LearningProfileService, get_learning_profile_service
 
@@ -109,6 +115,7 @@ class ProfileSessionMessagesResponse(BaseModel):
 async def profile_summary(
     service: LearningProfileService = Depends(get_learning_profile_service),
     student_id: str = Depends(get_student_id),
+    _identity: dict[str, Any] = Depends(require_admin),
 ) -> ProfileSummaryResponse:
     summary = service.summary(
         student_id=student_id, now=datetime.now().astimezone()
@@ -126,6 +133,7 @@ async def profile_sessions(
     limit: int = 20,
     service: LearningProfileService = Depends(get_learning_profile_service),
     student_id: str = Depends(get_student_id),
+    _identity: dict[str, Any] = Depends(require_admin),
 ) -> ProfileSessionsResponse:
     sessions = service.recent_sessions(student_id=student_id, limit=limit)
     return ProfileSessionsResponse(
@@ -145,6 +153,7 @@ async def profile_sessions(
 async def profile_session_messages(
     session_id: str,
     service: LearningProfileService = Depends(get_learning_profile_service),
+    _identity: dict[str, Any] = Depends(require_admin),
 ) -> ProfileSessionMessagesResponse:
     messages = service.session_messages(session_id=session_id)
     return ProfileSessionMessagesResponse(

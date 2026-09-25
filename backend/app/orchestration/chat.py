@@ -55,11 +55,18 @@ from typing import Any
 
 from fastapi import Depends
 
+from app.admin.deps import get_runtime_settings
 from app.classifier.base import QuestionClassifier
 from app.classifier.fallback import safe_fallback
 from app.classifier.models import QuestionClassification
 from app.classifier.service import get_question_classifier
-from app.classifier.taxonomy import difficulty_label, subject_label
+from app.classifier.taxonomy import (
+    DIFFICULTY_ELEMENTARY,
+    DIFFICULTY_JUNIOR,
+    DIFFICULTY_SENIOR,
+    difficulty_label,
+    subject_label,
+)
 from app.core.logging import get_logger
 from app.db.deps import get_app_settings, get_repository
 from app.db.repository import (
@@ -94,6 +101,7 @@ from app.teaching.state_machine import TeachingStateMachine, TeachingTransition
 from app.teaching.taxonomy import (
     StudentResponseStatus,
     TeachingStateStatus,
+    TeachingStrictness,
     TurnRelation,
     hint_level_label,
     strategy_label,
@@ -108,6 +116,23 @@ __all__ = [
 ]
 
 logger = get_logger(__name__)
+
+#: 家长配置的年级 → 分类器学段（V1.0）。
+#:
+#: 为什么这张表放在编排层：年级是**家长填的**（`app.admin.taxonomy` 的代码），
+#: 学段是**分类器的词表**（`app.classifier.taxonomy`）。编排层是仓库里唯一
+#: 允许同时认识两者的地方（`app.classifier` 与 `app.teaching` 只能在这里相遇），
+#: 所以"把家长的话翻译成教学听得懂的词"也只需要在这里做一次。
+_STUDENT_GRADE_DIFFICULTY: dict[str, str] = {
+    "grade5": DIFFICULTY_ELEMENTARY,
+    "grade6": DIFFICULTY_ELEMENTARY,
+    "grade7": DIFFICULTY_JUNIOR,
+    "grade8": DIFFICULTY_JUNIOR,
+    "grade9": DIFFICULTY_JUNIOR,
+    "grade10": DIFFICULTY_SENIOR,
+    "grade11": DIFFICULTY_SENIOR,
+    "grade12": DIFFICULTY_SENIOR,
+}
 
 #: 构造契约对象时的来源标识（只进错误详情）
 _ORIGIN = "chat_orchestrator"
@@ -245,6 +270,8 @@ class ChatOrchestrator:
         state_machine: TeachingStateMachine,
         recorder: LearningEventRecorder | None = None,
         debug: bool = False,
+        strictness: TeachingStrictness | None = None,
+        student_grade: str | None = None,
     ) -> None:
         self._repository = repository
         self._classifier = classifier
@@ -255,6 +282,12 @@ class ChatOrchestrator:
         #: 学习画像写入器（V0.9）。为 None 时不记画像——直接构造编排器的
         #: 单元测试不必关心画像；线上由 `build_chat_orchestrator` 注入。
         self._recorder = recorder
+        #: 教学严格程度（V1.0）。`None` = 标准档 = V0.6.4 起的冻结行为。
+        #: 它只被递给状态机的 `advance()`，**不**参与策略选择与 Prompt 编译。
+        self._strictness = strictness
+        #: 家长填的年级代码（V1.0）。追问回合不重新分类、学段本来"无从得知"，
+        #: 有了它就能补上；空 = 未配置 = 与 V0.9 一样不给这一行。
+        self._student_grade = (student_grade or "").strip() or None
         self.debug = bool(debug)
 
     # ------------------------------------------------------------ 链路前半段
@@ -308,7 +341,7 @@ class ChatOrchestrator:
             evaluation = await self._evaluate(text, question=self._problem_for(
                 history, state.anchor_message_id, problem_context
             ))
-            transition = self._state_machine.advance(state, evaluation)
+            transition = self._state_machine.advance(state, evaluation, self._strictness)
             decision = transition.decision
         elif question_type is not None:
             # 开新题且类型已由调用方给定：跳过分类器，直接走选择器。
@@ -561,8 +594,10 @@ class ChatOrchestrator:
             subject = subject_label(classification.subject)
             difficulty = difficulty_label(classification.difficulty)
         elif session is not None:
-            # 追问不重新分类，用这段学习的科目兜底；学段无从得知，就不给。
+            # 追问不重新分类，用这段学习的科目兜底；学段看家长填的年级（V1.0），
+            # 没填过就仍然不给——**不猜**学生的学段。
             subject = SUBJECT_LABELS.get(session.subject)
+            difficulty = self._difficulty_from_grade()
 
         if continues and state is not None:
             return self._compiler.compile(
@@ -586,6 +621,17 @@ class ChatOrchestrator:
             history=(),
             anchor_message_id=None,
         )
+
+    def _difficulty_from_grade(self) -> str | None:
+        """家长填过年级 → 学段中文名；没填或代码不认识 → `None`（不给这一行）。
+
+        年级是**确定信息**（家长在配置页面里填的），所以这里可以放心用它兜底；
+        而"从问题难度猜学段"不是这一版的事。
+        """
+        if self._student_grade is None:
+            return None
+        band = _STUDENT_GRADE_DIFFICULTY.get(self._student_grade)
+        return difficulty_label(band) if band else None
 
     @staticmethod
     def _problem_for(
@@ -688,13 +734,18 @@ def build_chat_orchestrator(
     classifier: QuestionClassifier,
     recorder: LearningEventRecorder | None = None,
     debug: bool = False,
+    strictness: TeachingStrictness | None = None,
+    student_grade: str | None = None,
 ) -> ChatOrchestrator:
     """按默认实现装配编排层。
 
-    V0.6.6 只使用本地模型（`client` 就是本地客户端）；云端兜底属后续版本。
     三个"可能调模型"的组件（回合判定、学生回答评估、以及路由后面的生成）
     共用同一个客户端实例，所以测试里换掉 `get_llm_client` 这一个依赖，
     整条链就全是假实现。
+
+    `strictness` / `student_grade`（V1.0）来自家长配置，都是**可选**的：
+    不传就是 V0.9 的行为（标准节奏、不补学段），所以直接构造编排器的老测试
+    一个都不用改。
     """
     return ChatOrchestrator(
         repository=repository,
@@ -705,6 +756,8 @@ def build_chat_orchestrator(
         state_machine=TeachingStateMachine(),
         recorder=recorder,
         debug=debug,
+        strictness=strictness,
+        student_grade=student_grade,
     )
 
 
@@ -713,12 +766,16 @@ def get_chat_orchestrator(
     client: LLMClient = Depends(get_llm_client),
     classifier: QuestionClassifier = Depends(get_question_classifier),
     settings: Any = Depends(get_app_settings),
+    runtime: Any = Depends(get_runtime_settings),
 ) -> ChatOrchestrator:
     """FastAPI 依赖：每个请求装配一个编排器。
 
     只依赖既有的几个依赖（数据仓库 / 模型客户端 / 分类器 / 配置），
     所以测试里覆盖它们就能把整条链换成假实现。V0.9 起顺带注入学习画像
     写入器——画像与教学链路共用同一个仓库，不额外引入依赖。
+
+    V1.0 再顺带注入家长的两项配置（教学严格程度、年级）。**编排层是它们
+    进入教学链路的唯一入口**：路由不认识这两项，教学包也不读配置。
     """
     return build_chat_orchestrator(
         repository=repository,
@@ -726,4 +783,6 @@ def get_chat_orchestrator(
         classifier=classifier,
         recorder=LearningEventRecorder(repository),
         debug=bool(getattr(settings, "teaching_debug", False)),
+        strictness=runtime.strictness_member,
+        student_grade=runtime.student_grade,
     )

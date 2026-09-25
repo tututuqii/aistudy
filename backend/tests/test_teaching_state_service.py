@@ -438,7 +438,7 @@ def test_turn_returns_to_new_question_after_reset(
 
 def test_teaching_states_table_exists(repo: Repository) -> None:
     assert "teaching_states" in repo.database.table_names()
-    assert repo.database.schema_version() == SCHEMA_VERSION == 5  # V0.9 起为 v5
+    assert repo.database.schema_version() == SCHEMA_VERSION == 6  # V1.0 起为 v6
 
 
 @pytest.mark.parametrize("bad_status", ["BOGUS", "active", "SOLVED ", ""])
@@ -481,7 +481,7 @@ def test_old_database_is_migrated_in_place(tmp_path: Path) -> None:
 
     legacy = Repository(path)
     legacy.ensure_ready()
-    assert legacy.database.schema_version() == SCHEMA_VERSION == 5  # V0.9 起为 v5
+    assert legacy.database.schema_version() == SCHEMA_VERSION == 6  # V1.0 起为 v6
     assert "teaching_states" in legacy.database.table_names()
 
     session = legacy.create_session(student_id="stu-legacy", subject="math")

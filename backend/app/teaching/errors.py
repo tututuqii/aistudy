@@ -139,6 +139,20 @@ class InvalidTeachingPromptError(TeachingError):
     status_code = status.HTTP_500_INTERNAL_SERVER_ERROR
 
 
+class InvalidTeachingStrictnessError(TeachingError):
+    """教学严格程度的输入违反契约（V1.0）。
+
+    触发场景：调用方给 `TeachingStateMachine.advance()` 传了字符串或别的对象
+    当严格程度（应当传 `TeachingStrictness` 成员或 `None`）。
+
+    为什么不"认不出来就当标准档"：那会把"配置项写错了"变成"教法悄悄变了"，
+    而后者是这个项目最难排查的一类问题。内部契约违例一律响亮地失败。
+    """
+
+    code = "invalid_teaching_strictness"
+    status_code = status.HTTP_500_INTERNAL_SERVER_ERROR
+
+
 __all__ = [
     "EmptyStudentResponseError",
     "EmptyTurnMessageError",
@@ -146,6 +160,7 @@ __all__ = [
     "InvalidTeachingDecisionError",
     "InvalidTeachingPromptError",
     "InvalidTeachingStateError",
+    "InvalidTeachingStrictnessError",
     "TeachingError",
     "UnknownQuestionTypeError",
 ]

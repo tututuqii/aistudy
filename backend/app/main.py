@@ -18,10 +18,13 @@ uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
 - `http://127.0.0.1:8000/api/classify` 问题分类（V0.5，只读；V0.6.6 起也被聊天链路使用）
 - `http://127.0.0.1:8000/api/sessions/{id}/teaching/reset` 重置教学状态（V0.6.3）
 - `http://127.0.0.1:8000/api/mistake/workflows` 图片错题分析（V0.6.7）
+- `http://127.0.0.1:8000/dashboard` 家长后台（V0.9 读画像，V1.0 起需家长登录）
+- `http://127.0.0.1:8000/api/admin/*` 家长登录、配置页面与备份（V1.0）
 - `http://127.0.0.1:8000/docs` 接口文档
 
 数据库（SQLite）在进程启动时自动建表 / 升级，位置由 `DATABASE_PATH` 决定；
 想不启动服务就检查数据库，执行 `python -m app.db`。
+备份与恢复同样不启动服务就能做：`python -m app.backup list|create|verify|restore`。
 """
 
 from __future__ import annotations
@@ -34,7 +37,12 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 
 from app.api import chat, classify, health, mistake, sessions, teaching
+from app.api import admin
 from app.api import profile
+from app.admin.runtime import RuntimeSettingsStore
+from app.admin.service import AdminAuthService
+from app.backup import build_backup_store
+from app.backup.scheduler import BackupScheduler
 from app.core.config import Settings, get_settings
 from app.core.errors import register_exception_handlers
 from app.core.frontend import enable_unified_not_found, mount_frontend
@@ -139,16 +147,56 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         stale = image_store.purge_expired()
         if stale:
             logger.info("已清理 %d 张过期的错题图片", stale)
-        yield
+
+        # --- V1.0：家长配置、后台凭据与自动备份 -------------------------
+        # 配置快照必须在这里建好：请求路径只读内存，不每个请求去查一次库。
+        runtime_store = RuntimeSettingsStore(repository, settings)
+        _ = runtime_store.current  # 第一次读触发加载（非法值单项降级并告警）
+        application.state.runtime_store = runtime_store
+
+        admin_auth = AdminAuthService(repository=repository, settings=settings)
+        application.state.admin_auth = admin_auth
+        admin_auth.bootstrap_from_env()
+        if not admin_auth.password_configured:
+            logger.warning(
+                "家长后台还没有设置密码：打开 /dashboard 由家长自己设一个 "
+                "（或在 .env 里写 ADMIN_PASSWORD 后重启）"
+            )
+
+        scheduler: BackupScheduler | None = None
+        if settings.backup_enabled:
+            store = build_backup_store(settings)
+            store.ensure_ready()
+            application.state.backup_store = store
+            scheduler = BackupScheduler(
+                store, interval_seconds=settings.backup_interval_hours * 3600
+            )
+            application.state.backup_scheduler = scheduler
+            scheduler.start()
+            logger.info(
+                "自动备份已启动：每 %.1f 小时一次，保留 %d 天",
+                settings.backup_interval_hours,
+                settings.backup_retention_days,
+            )
+        else:
+            logger.warning("自动备份已关闭（BACKUP_ENABLED=false）——数据没有副本")
+
+        try:
+            yield
+        finally:
+            if scheduler is not None:
+                await scheduler.stop()
 
     application = FastAPI(
         title=settings.app_name,
         version=settings.app_version,
         description=(
-            "AI 学习助手后端服务（V0.6.7：新增图片错题分析入口——上传 → "
-            "多模态识别 → 学生确认 → 引导订正；V0.6.6 教学引擎已接入问答生成，"
-            "分类 → 教学决策 → Prompt 编译 → 本地模型；V0.5 问题分类器 + "
-            "SQLite 会话记录 + 流式聊天，非思考模式）。"
+            "AI 学习伴侣后端服务（V1.0：家庭部署与集成验收——自动备份与恢复、"
+            "家长密码与登录限速、家长配置页面（学生姓名与年级 / 云模型开关 / "
+            "每日云端上限 / 默认回答长度 / 教学严格程度）；V0.9 学习画像与家长"
+            "后台；V0.8 输入输出护栏；V0.7 Model Router 与云端兜底；V0.6.7 图片"
+            "错题分析；V0.6.6 教学引擎接入问答生成；V0.5 问题分类器 + SQLite 会话"
+            "记录 + SSE 流式聊天，非思考模式）。"
         ),
         docs_url="/docs",
         redoc_url=None,
@@ -177,6 +225,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(teaching.router, prefix=API_PREFIX)
     application.include_router(mistake.router, prefix=API_PREFIX)
     application.include_router(profile.router, prefix=API_PREFIX)
+    application.include_router(admin.router, prefix=API_PREFIX)
     _serve_dashboard(application, settings)
     _serve_frontend(application, settings)
 

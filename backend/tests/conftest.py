@@ -43,6 +43,12 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
             item.add_marker(skip_real_model)
 
 
+#: 测试用的家长密码。**只出现在测试里**：它经 `ADMIN_PASSWORD` 走的是
+#: "环境变量引导"那条真实通道（启动时哈希入库），所以登录限速、令牌校验、
+#: 改动作废这些行为在测试里与生产走的是同一段代码。
+TEST_ADMIN_PASSWORD = "test-admin-password-2026"
+
+
 @pytest.fixture()
 def test_settings(tmp_path: Path) -> Settings:
     """测试专用配置：显式传入，不读取开发者的真实 .env，数据库落在 tmp_path。"""
@@ -59,6 +65,13 @@ def test_settings(tmp_path: Path) -> Settings:
         # 错题图片也落在 tmp_path：默认值是仓库内的 data/，跑一次测试就会
         # 在工作区留下一堆图片。测试不该改动工作区。
         mistake_image_dir=str(tmp_path / "mistake_images"),
+        # V1.0：备份目录同样落 tmp，且**不启动后台循环**——测试要备份时
+        # 自己调 `POST /api/admin/backups` 或直接构造 `BackupStore`。
+        backup_dir=str(tmp_path / "backups"),
+        backup_enabled=False,
+        # V1.0：家长后台默认要求登录。密码经 ADMIN_PASSWORD 这条真实引导
+        # 通道进入（哈希后入库），测试再用它换令牌。
+        admin_password=TEST_ADMIN_PASSWORD,
     )
 
 
@@ -107,3 +120,23 @@ def student_headers() -> Callable[..., dict[str, str]]:
         return {"X-Student-Id": student_id}
 
     return _headers
+
+
+@pytest.fixture()
+def admin_token(client: TestClient) -> str:
+    """登录一次家长后台，换一枚**真实**令牌（V1.0 起后台全部接口都要它）。
+
+    走的是真实的登录路由，不是 `dependency_overrides`：家长权限这一版的验收
+    点就是"令牌从哪来、过期与限速怎么表现"，覆盖依赖会让这些测试变成空转。
+    """
+    response = client.post(
+        "/api/admin/login", json={"password": TEST_ADMIN_PASSWORD}
+    )
+    assert response.status_code == 200, response.text
+    return response.json()["token"]
+
+
+@pytest.fixture()
+def admin_headers(admin_token: str) -> dict[str, str]:
+    """家长身份请求头（读后台数据用）。"""
+    return {"X-Admin-Token": admin_token}

@@ -228,3 +228,37 @@ def test_session_bar_never_says_zero_saved() -> None:
     assert "准备学习" in script
     # 只选了科目时的样式也要有，否则会话条看起来和未开始一样
     assert '.session-bar[data-state="pending"]' in styles
+
+
+# ---------------------------------------------------------------- V1.0 家长入口
+
+
+def test_student_page_does_not_advertise_the_parent_dashboard() -> None:
+    """学生页面上不该出现"家长后台"这个入口（V1.0 验收项：学生不能直接进入后台）。
+
+    数据本身要令牌才读得到（`test_admin_auth.py` 钉住），但**入口挂在学生屏幕上**
+    就等于告诉孩子"点这里去翻家长的东西"。家长从地址栏打开 `/dashboard`。
+    """
+    html = (FRONTEND_DIR / "index.html").read_text(encoding="utf-8")
+    script = (FRONTEND_DIR / "app.js").read_text(encoding="utf-8")
+
+    assert "/dashboard" not in html, "学生端页面不得链接到家长后台"
+    assert "家长后台" not in html
+    assert "/dashboard" not in script
+
+
+def test_dashboard_page_gates_everything_behind_the_admin_token() -> None:
+    """后台页面自己带着登录门；令牌放 sessionStorage，不放 Cookie / localStorage。"""
+    html = (FRONTEND_DIR / "dashboard.html").read_text(encoding="utf-8")
+    script = (FRONTEND_DIR / "dashboard.js").read_text(encoding="utf-8")
+
+    assert 'id="gate"' in html and "家长登录" in html
+    assert "sessionStorage" in script
+    assert "X-Admin-Token" in script
+    # 令牌绝不能进 localStorage：那会跨标签页、跨会话长期留着
+    assert "localStorage.setItem(ADMIN_TOKEN_KEY" not in script
+    assert 'localStorage.setItem("aiStudy.adminToken' not in script
+    # 后台内容整体在 #panel 里，未登录时不显示
+    assert 'id="panel" hidden' in html
+    # 表单控件全部由接口返回的元数据渲染：页面里不该出现任何一项的键名清单
+    assert "settingsItems" in script and "item.choices" in script

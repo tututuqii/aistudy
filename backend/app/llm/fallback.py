@@ -114,6 +114,10 @@ class DailyCallCounter:
     """云端每日调用计数（进程内存，重启清零——单用户本地场景足够）。
 
     `limit <= 0` 表示不限制。跨天自动归零（按本地日期）。
+
+    `limit` 是**可写的**（V1.0）：家长在配置页面上改"每日最大云端调用次数"时，
+    改的是这一份共享计数器的上限，而不是重建一个计数器——重建会把"今天已经
+    用了多少次"一起丢掉，那正好是这个数字最该保住的部分。
     """
 
     def __init__(self, limit: int) -> None:
@@ -126,8 +130,15 @@ class DailyCallCounter:
     def limit(self) -> int:
         return self._limit
 
+    @limit.setter
+    def limit(self, value: int) -> None:
+        number = int(value)
+        self._limit = number if number > 0 else 0
+
     @property
     def used(self) -> int:
+        """今日已用（只读，给家长后台显示"今天还剩多少"）。"""
+        self._roll_day_if_needed()
         return self._used
 
     def _roll_day_if_needed(self) -> None:
@@ -167,13 +178,17 @@ class RoutingLLMClient(LLMClient):
         cloud: LLMClient | None,
         router: ModelRouter,
         daily_call_limit: int = 0,
+        daily_call_counter: DailyCallCounter | None = None,
     ) -> None:
         if local is None and cloud is None:
             raise ValueError("RoutingLLMClient 需要至少一个可用引擎（local / cloud）")
         self._local = local
         self._cloud = cloud
         self._router = router
-        self._counter = DailyCallCounter(daily_call_limit)
+        # V1.0：计数器可以由装配层传进来（**跨请求共享一份**）。
+        # 自己 new 一份在语义上是个假的上限——客户端是每个请求新建的，
+        # 于是"每日 200 次"会变成"每次请求 200 次"。
+        self._counter = daily_call_counter or DailyCallCounter(daily_call_limit)
         self.last_fallback_event: FallbackEvent | None = None
         self._last_provider = (local or cloud).provider  # type: ignore[union-attr]
         self._last_model = (local or cloud).model_name  # type: ignore[union-attr]

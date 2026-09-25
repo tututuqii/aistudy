@@ -21,7 +21,6 @@ from app.profile import LearningEventRecorder
 from app.profile.models import build_learning_event
 from tests.learning_events import load_fixture
 
-
 def seed_fixture(repository: Repository) -> None:
     """把固定测试数据灌进真库（走与线上相同的写入入口）。
 
@@ -63,24 +62,27 @@ def seed_fixture(repository: Repository) -> None:
                 hint_level=payload["hint_level"],
             )
 
-
-def read_summary(client: TestClient, student_id: str) -> dict[str, Any]:
-    response = client.get("/api/profile/summary", headers={"X-Student-Id": student_id})
+def read_summary(
+    client: TestClient, student_id: str, admin_headers: dict[str, str]
+) -> dict[str, Any]:
+    """读画像概览。V1.0 起这是家长后台的数据，必须带家长令牌。"""
+    response = client.get(
+        "/api/profile/summary",
+        headers={"X-Student-Id": student_id, **admin_headers},
+    )
     assert response.status_code == 200, response.text
     return response.json()
 
 
 # ---------------------------------------------------------------- 口径一致性
 
-
 def test_summary_matches_hand_counted_fixture(
-    client: TestClient, repository: Repository
-) -> None:
+    client: TestClient, repository: Repository, admin_headers: dict[str, str]) -> None:
     """spec 验收项：数据库里手工计算的数必须与 Dashboard 完全一致。"""
     seed_fixture(repository)
     expected = load_fixture()["expected"]
 
-    payload = read_summary(client, load_fixture()["student_id"])
+    payload = read_summary(client, load_fixture()["student_id"], admin_headers)
 
     assert payload["today"]["study_seconds"] == expected["today"]["study_seconds"]
     assert payload["today"]["session_count"] == expected["today"]["session_count"]
@@ -103,9 +105,8 @@ def test_summary_matches_hand_counted_fixture(
     assert payload["weak_knowledge_points"] == expected["weak_knowledge_points"]
     assert payload["repeated_errors"] == expected["repeated_errors"]
 
-
-def test_summary_is_empty_but_valid_for_a_new_student(client: TestClient) -> None:
-    payload = read_summary(client, "stu-brand-new")
+def test_summary_is_empty_but_valid_for_a_new_student(client: TestClient, admin_headers: dict[str, str]) -> None:
+    payload = read_summary(client, "stu-brand-new", admin_headers)
 
     assert payload["today"]["study_seconds"] == 0
     assert payload["today"]["active_window"] is None
@@ -117,8 +118,7 @@ def test_summary_is_empty_but_valid_for_a_new_student(client: TestClient) -> Non
 
 # ---------------------------------------------------------------- 不重复统计
 
-
-def test_reporting_the_same_turn_twice_counts_once(client: TestClient) -> None:
+def test_reporting_the_same_turn_twice_counts_once(client: TestClient, admin_headers: dict[str, str]) -> None:
     """重复上报同一个回合（重复的 done 事件）只算一次。"""
     repository: Repository = client.app.state.repository
     session = repository.create_session(student_id="stu-dup", subject="math")
@@ -136,13 +136,12 @@ def test_reporting_the_same_turn_twice_counts_once(client: TestClient) -> None:
             duration_ms=60000,
         )
 
-    payload = read_summary(client, "stu-dup")
+    payload = read_summary(client, "stu-dup", admin_headers)
     assert payload["overall"]["question_count"] == 1
     assert payload["overall"]["attempt_count"] == 1
     assert payload["today"]["study_seconds"] == 60
 
-
-def test_failed_request_adds_nothing(client: TestClient) -> None:
+def test_failed_request_adds_nothing(client: TestClient, admin_headers: dict[str, str]) -> None:
     """模型失败（请求没成）不得留下任何统计。"""
     from app.llm.errors import LLMUnavailableError
     from app.llm.provider import get_llm_client
@@ -170,14 +169,12 @@ def test_failed_request_adds_nothing(client: TestClient) -> None:
     )
     assert response.status_code == 503
 
-    payload = read_summary(client, "stu-fail")
+    payload = read_summary(client, "stu-fail", admin_headers)
     assert payload["overall"]["question_count"] == 0
     assert payload["overall"]["event_count"] == 0
 
-
 def test_purging_empty_sessions_does_not_change_the_numbers(
-    client: TestClient, repository: Repository
-) -> None:
+    client: TestClient, repository: Repository, admin_headers: dict[str, str]) -> None:
     """清掉 0 条消息的 Session（启动时的动作）不影响统计，也不会造成重复。
 
     注意口径：事件与会话是外键级联的，所以**只有**"有消息的会话"才会留下事件；
@@ -200,16 +197,15 @@ def test_purging_empty_sessions_does_not_change_the_numbers(
         hint_level=1,
         duration_ms=60000,
     )
-    before = read_summary(client, "stu-purge")
+    before = read_summary(client, "stu-purge", admin_headers)
 
     repository.create_session(student_id="stu-purge", subject="")  # 空会话
     removed = repository.purge_empty_sessions()
-    after = read_summary(client, "stu-purge")
+    after = read_summary(client, "stu-purge", admin_headers)
 
     assert removed >= 1
     assert before["overall"] == after["overall"]
     assert before["today"] == after["today"]
-
 
 def test_mistake_outcome_is_recorded_once(client: TestClient) -> None:
     """错题结果回填幂等：第二次调用不覆盖第一次判定。"""
@@ -231,10 +227,8 @@ def test_mistake_outcome_is_recorded_once(client: TestClient) -> None:
     assert len(mistakes) == 1
     assert mistakes[0].final_correct is True
 
-
 def test_recorded_subject_falls_back_to_the_session_subject(
-    client: TestClient, repository: Repository
-) -> None:
+    client: TestClient, repository: Repository, admin_headers: dict[str, str]) -> None:
     """分类器没判出科目时，画像用**会话科目**兜底（否则知识点全是「未标注」）。
 
     "3x + 5 = 20 怎么做" 是规则命中（题型 = 解题），但规则没提到科目；
@@ -267,13 +261,11 @@ def test_recorded_subject_falls_back_to_the_session_subject(
     assert events, "回合落库后应当有学习事件"
     assert events[0].subject == "math"
     assert events[0].knowledge_point == "数学·解题方法"
-    payload = read_summary(client, "stu-subject")
+    payload = read_summary(client, "stu-subject", admin_headers)
     assert payload["overall"]["subject_counts"][0]["label"] == "数学"
 
-
 def test_follow_up_attempt_inherits_the_knowledge_point(
-    client: TestClient, repository: Repository
-) -> None:
+    client: TestClient, repository: Repository, admin_headers: dict[str, str]) -> None:
     """续问（不跑分类器 → 题型为 None）继承本会话最近的知识点。
 
     否则「这一轮仍在讲同一道题」的作答会掉进「未标注」，薄弱知识点就成了摆设。
@@ -302,10 +294,9 @@ def test_follow_up_attempt_inherits_the_knowledge_point(
 
     events = repository.list_learning_events(student_id="stu-follow")
     assert [event.knowledge_point for event in events] == ["数学·解题方法"] * 3
-    payload = read_summary(client, "stu-follow")
+    payload = read_summary(client, "stu-follow", admin_headers)
     assert payload["weak_knowledge_points"][0]["label"] == "数学·解题方法"
     assert payload["weak_knowledge_points"][0]["failures"] == 1
-
 
 def test_recorder_never_speaks_up_when_the_write_fails(
     repository: Repository, monkeypatch: pytest.MonkeyPatch
@@ -327,10 +318,8 @@ def test_recorder_never_speaks_up_when_the_write_fails(
         hint_level=1,
     )  # 不抛异常即为通过
 
-
 def test_unknown_knowledge_point_dimension_falls_back_to_unlabeled(
-    client: TestClient,
-) -> None:
+    client: TestClient, admin_headers: dict[str, str]) -> None:
     """未知科目/题型不编造知识点，明确进「未标注」桶。"""
     repository: Repository = client.app.state.repository
     recorder = LearningEventRecorder(repository)
@@ -346,7 +335,7 @@ def test_unknown_knowledge_point_dimension_falls_back_to_unlabeled(
         duration_ms=1000,
     )
 
-    payload = read_summary(client, "stu-unlabeled")
+    payload = read_summary(client, "stu-unlabeled", admin_headers)
     assert payload["weak_knowledge_points"][0]["label"] == "未标注"
     # 科目缺失 → 「unlabeled」桶；科目"有值但没在词表里" → 原样成桶（不静默丢，
     # 也不假装它等于"未标注"）。两种都由确定性映射决定，没有猜测成分。
@@ -356,8 +345,9 @@ def test_unknown_knowledge_point_dimension_falls_back_to_unlabeled(
 
 # ---------------------------------------------------------------- 次级查看
 
-
-def test_sessions_and_messages_are_readable_for_parents(client: TestClient) -> None:
+def test_sessions_and_messages_are_readable_for_parents(
+    client: TestClient, admin_headers: dict[str, str]
+) -> None:
     repository: Repository = client.app.state.repository
     session = repository.create_session(student_id="stu-parent", subject="math")
     repository.append_turn(
@@ -367,16 +357,39 @@ def test_sessions_and_messages_are_readable_for_parents(client: TestClient) -> N
         provider="local",
     )
 
-    listing = client.get("/api/profile/sessions", headers={"X-Student-Id": "stu-parent"})
+    listing = client.get(
+        "/api/profile/sessions", headers={"X-Student-Id": "stu-parent", **admin_headers}
+    )
     assert listing.status_code == 200
     items = listing.json()["sessions"]
     assert items and items[0]["message_count"] == 2
 
-    messages = client.get(f"/api/profile/sessions/{session.id}/messages")
+    messages = client.get(
+        f"/api/profile/sessions/{session.id}/messages", headers=admin_headers
+    )
     assert messages.status_code == 200
     body = messages.json()
     assert [m["role"] for m in body["messages"]] == ["user", "assistant"]
     assert body["messages"][1]["content"] == "先想一想把常数项移到另一边。"
+
+
+def test_profile_data_is_not_readable_without_the_admin_token(
+    client: TestClient,
+) -> None:
+    """V1.0 的核心一条：学生不能直接读家长后台的数据。
+
+    小学生背下 `/api/profile/summary` 这个 URL 是完全可能的——所以这条路必须
+    在**没有家长令牌时一个数字都不给**，而不是"界面不显示"就算了。
+    """
+    for path in (
+        "/api/profile/summary",
+        "/api/profile/sessions",
+        "/api/profile/sessions/ses-whatever/messages",
+    ):
+        response = client.get(path, headers={"X-Student-Id": "stu-parent"})
+        assert response.status_code == 401, path
+        assert response.json()["error"]["code"] == "admin_unauthorized", path
+        assert "summary" not in response.json()["error"]  # 不泄漏任何统计
 
 
 def test_dashboard_page_is_served(client: TestClient) -> None:
@@ -385,7 +398,6 @@ def test_dashboard_page_is_served(client: TestClient) -> None:
     assert response.status_code == 200
     assert "家长后台" in response.text
 
-
 def test_dashboard_page_can_be_turned_off(test_settings: Any, make_client: Any) -> None:
     settings = test_settings.model_copy(update={"serve_frontend": False})
     with make_client(settings) as isolated:
@@ -393,7 +405,6 @@ def test_dashboard_page_can_be_turned_off(test_settings: Any, make_client: Any) 
 
 
 # ---------------------------------------------------------------- 错题流程（走 HTTP）
-
 
 def _start_and_confirm_mistake(client: TestClient, student_id: str, error_type: str) -> str:
     """上传 → 确认识别结果，返回 workflow_id（供确认之后的用例继续走）。"""
@@ -442,12 +453,11 @@ def _start_and_confirm_mistake(client: TestClient, student_id: str, error_type: 
     assert confirmed.status_code == 200, confirmed.text
     return workflow["id"]
 
-
-def test_mistake_flow_feeds_the_profile(client: TestClient, repository: Repository) -> None:
+def test_mistake_flow_feeds_the_profile(client: TestClient, repository: Repository, admin_headers: dict[str, str]) -> None:
     """上传 → 确认 → 订正完成：画像里留下可核对的一行（不含图片）。"""
     workflow_id = _start_and_confirm_mistake(client, "stu-mistake", "移项错误")
 
-    during = read_summary(client, "stu-mistake")
+    during = read_summary(client, "stu-mistake", admin_headers)
     mistakes = repository.list_mistakes(student_id="stu-mistake")
     assert len(mistakes) == 1
     assert mistakes[0].error_type == "移项错误"
@@ -464,11 +474,10 @@ def test_mistake_flow_feeds_the_profile(client: TestClient, repository: Reposito
     )
     assert solved.status_code == 200, solved.text
 
-    after = read_summary(client, "stu-mistake")
+    after = read_summary(client, "stu-mistake", admin_headers)
     mistakes = repository.list_mistakes(student_id="stu-mistake")
     assert mistakes[0].final_correct is True
     assert after["overall"]["event_count"] > during["overall"]["event_count"]
-
 
 def test_abandoning_a_mistake_records_it_as_not_correct(
     client: TestClient, repository: Repository
@@ -489,16 +498,16 @@ def test_abandoning_a_mistake_records_it_as_not_correct(
 
 # ---------------------------------------------------------------- 迁移
 
-
 def test_schema_v5_tables_exist(repository: Repository) -> None:
     tables = repository.database.table_names()
 
     for name in ("learning_events", "knowledge_points", "mistakes"):
         assert name in tables
-    assert repository.database.schema_version() == 5
+    # V1.0 追加迁移 6（app_settings），版本号跟着往前走
+    assert "app_settings" in tables
+    assert repository.database.schema_version() == 6
 
-
-def test_events_are_removed_with_their_session(client: TestClient) -> None:
+def test_events_are_removed_with_their_session(client: TestClient, admin_headers: dict[str, str]) -> None:
     """Session 删除时事件随之外键级联——不会留下无从归属的统计。"""
     repository: Repository = client.app.state.repository
     session = repository.create_session(student_id="stu-cascade", subject="math")
@@ -511,11 +520,11 @@ def test_events_are_removed_with_their_session(client: TestClient) -> None:
         question_type="problem_solving",
         hint_level=1,
     )
-    assert read_summary(client, "stu-cascade")["overall"]["question_count"] == 1
+    assert read_summary(client, "stu-cascade", admin_headers)["overall"]["question_count"] == 1
 
     with repository.database.connect() as connection:
         connection.execute("DELETE FROM sessions WHERE id = ?", (session.id,))
         connection.commit()
 
-    assert read_summary(client, "stu-cascade")["overall"]["question_count"] == 0
+    assert read_summary(client, "stu-cascade", admin_headers)["overall"]["question_count"] == 0
 

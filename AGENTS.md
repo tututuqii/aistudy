@@ -86,9 +86,18 @@ backend/app/mistake/         错题工作流（V0.6.7，领域层不认识 HTTP�
                              service（开始/传图/确认/放弃/完成）/ errors
 backend/app/llm/             模型调用层：base（接口 + LLMImage，V0.6.7 起支持带图）/
                              local（本地实现，带图时 user 内容变数组）/ reasoning（思考
-                             内容过滤）/ errors / provider
+                             内容过滤）/ errors / provider（装配 + V1.0 生效配置）
+backend/app/admin/           家长权限与运行时配置（V1.0）：taxonomy（配置项唯一词表）/
+                             password（scrypt 哈希与校验）/ service（密码、登录限速、令牌）/
+                             runtime（配置快照 + effective Settings）/ deps（require_admin）/
+                             errors
+backend/app/backup/          SQLite 自动备份（V1.0）：store（在线备份 API + 校验 + 保留期
+                             清理 + 恢复）/ scheduler（lifespan 循环，含启动补跑）/
+                             errors / `__main__`（`python -m app.backup`）
 backend/app/api/             路由层，按业务域拆分模块（health / sessions / chat / classify /
-                             teaching / mistake / profile）
+                             teaching / mistake / profile / admin）
+backend/tools/               验收与运维脚本（V1.0，不参与导入、不是 pytest）：
+                             stability_probe.py（8 小时长跑）/ e2e_acceptance.py（10 条端到端）
 backend/tests/               自动测试（tests/data/ 放固定测试集：分类 50 条、错题图片人工
                              测试集 5 张 + 清单；**目录级 ignore 已开例外，新夹具必须
                              `git check-ignore -v` 验证真的入库**）
@@ -555,6 +564,52 @@ prompts/                     各版本开发提示词，只读参考
   在 `app/main.py` 里显式注册（静态托管仍最后 mount）；统计口径随 API 一起返回，
   页面上展示给家长——**数字有定义才可核对**。
 
+### 家庭部署与稳定性（V1.0 起的约定）
+
+- **备份只有一个门面**：`app/backup/store.py`。必须走 SQLite **在线备份 API**
+  （`Connection.backup`），**禁止 `copy app.db`**——WAL 下那会拿到落后于最近的提交的库。
+  备份完立刻 `PRAGMA integrity_check` + 逐表行数，结论写进同名 `.json` 清单；
+  **校验不过就当场删掉**（"存在但是废的"备份比没有备份更危险）。
+- **清理只能删备份目录内的规范文件**：`app-YYYYMMDD-HHMMSS.db` / `safety-*.db`
+  （同秒多份允许 `-N` 后缀，且必须在同一张正则之内），删之前还要确认解析结果
+  仍是该目录的直接子文件。数据库本体、错题图片、别人放进目录的文件一律不碰。
+- **恢复只能走命令行**（`python -m app.backup restore <文件>`），**不开 HTTP 口子**
+  （有测试钉住：路径面里不许出现 restore）。恢复前 `_claim_source()` 抢写锁，
+  拿不到就报"请先停止后端"；覆盖前先做 `safety-*.db` 副本；落库用反向在线备份，
+  **不删文件**（Windows 上只要还有任何连接开着就删不掉，包括 `Database` 的守门连接）。
+- **备份失败不许掀翻问答**：`BackupScheduler.run_now()` 吞异常返回 `ok=False` +
+  `error`，但**必须记警告日志并在 `/api/admin/backups` 里可见**（`last_error`）。
+  关掉 `BACKUP_ENABLED` 关的是定时器，不是家长手动"现在备份一次"的能力。
+- **后台没有默认密码**：第一次打开 `/dashboard` 必须自己设。`ADMIN_PASSWORD`
+  环境变量只是**引导 / 恢复通道**（启动时哈希后入库，建议随后删掉那一行）。
+  哈希一律用 `app/admin/password.py` 的 scrypt 自描述串，**明文不落库、不落日志、
+  不进响应**；"密码错"与"哈希缺失/非法"两条路径都跑一次 scrypt（不让时间差泄漏状态）。
+- **登录限速在进程内存**（与 V0.7 `DailyCallCounter` 同一取舍，重启清零要在文档写明）；
+  锁定期内**连正确密码也先拒绝**——只挡猜错的那一半等于没限速。令牌只在内存 +
+  `sessionStorage`，**不用 Cookie**（Cookie 自动附带 = 给每个写接口开 CSRF 面）。
+- **家长配置只有一条通道**：`app/admin/runtime.py` 的快照 →
+  `get_effective_settings`（模型装配层）与 `get_runtime_settings`（编排层）。
+  规则是 `环境变量 < app_settings`；**库里没写过的项继续跟随 `.env`**
+  （否则"保存学生姓名"会顺手把 `CLOUD_ENABLED=true` 冲成 false）。
+  **密钥不走这条通道**：`DEEPSEEK_API_KEY` 只能来自环境变量，页面读不到也写不了。
+- **教学严格程度只改 `STUCK` 的升级节奏**（`state_machine.HINT_CADENCES`：
+  宽松=一次卡住走 2 级；标准=1 级；严格=2 次卡住才走 1 级）。
+  **`STANDARD` 必须与 V0.6.4 冻结行为逐格相同**（穷举比对测试守着），
+  且不得触碰策略选择、`failed_attempts` 口径、`REQUEST_ANSWER` 的 L6 门槛、
+  Prompt 内容。它只能经编排层进状态机——路由不认识它，教学包也不读配置。
+- **年级是家长填的确定信息，不是模型的猜测**：只用于追问回合补上"学段"
+  （映射表在 `app/orchestration/chat.py`——分类器与教学包唯一能相遇的地方）。
+  没填就**不给这一行**。
+- **"每日最大云端调用次数"必须是跨请求的一份计数**：`get_daily_call_counter`
+  挂在 `app.state` 上，`RoutingLLMClient` 接收它而不是自建（每个请求新建客户端 =
+  每日上限变成装饰）。上限本身按请求从运行时配置刷新，已用次数不重置。
+- **家长后台的数据要令牌，学生链路不要**：`/api/profile/*` 与 `/api/admin/*`
+  （除 `status` / `login` / 首次设密码）全部 `require_admin`；`/api/chat*`、
+  `/api/sessions*`、`/api/health` 的公开性一字未改（有测试钉住"学生端不受影响"）。
+- **稳定性测试不许依赖墙上时钟**：`tests/learning_events.json` 的时间戳是写死的，
+  `tests/learning_events.py` 会把它们**按天平移到"今天"**再入库（V1.0 发现过
+  一过午夜就误报的日期敏感断言）。新增含"今日"语义的夹具必须走这条归一化。
+
 ## 常用命令
 
 本机已系统级安装 Python 3.13.15（`C:\Program Files\Python313`）与 Git 2.55.0.5，
@@ -613,6 +668,21 @@ cd backend && ..\.venv\Scripts\python.exe -m pytest tests/test_mistake_states.py
 
 :: 不启动服务就建库 / 检查库（幂等）
 cd backend && ..\.venv\Scripts\python.exe -m app.db
+
+:: 备份与恢复（V1.0；restore 必须先停后端）
+cd backend && ..\.venv\Scripts\python.exe -m app.backup list
+cd backend && ..\.venv\Scripts\python.exe -m app.backup create
+cd backend && ..\.venv\Scripts\python.exe -m app.backup verify app-YYYYMMDD-HHMMSS.db
+cd backend && ..\.venv\Scripts\python.exe -m app.backup restore app-YYYYMMDD-HHMMSS.db
+
+:: 家长后台与配置项测试（V1.0：密码哈希 / 登录限速 / 配置生效 / 备份 / 稳定性不变量）
+cd backend && ..\.venv\Scripts\python.exe -m pytest tests/test_admin_password.py tests/test_admin_auth.py tests/test_admin_settings.py tests/test_backup_store.py tests/test_backup_api.py tests/test_teaching_strictness.py tests/test_stability_invariants.py
+
+:: 端到端验收（要真模型；--spawn 让脚本自己起/重启后端）
+cd backend && ..\.venv\Scripts\python.exe tools\e2e_acceptance.py --spawn --expect-debug --admin-password 你的家长密码
+
+:: 8 小时稳定性长跑（V1.0）
+cd backend && ..\.venv\Scripts\python.exe tools\stability_probe.py --hours 8 --sessions 20 --mistake-every 40
 
 :: 运行测试
 run-tests.bat

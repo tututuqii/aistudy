@@ -120,6 +120,33 @@ class Settings(BaseSettings):
     # 未被确认的图片最多保留多久（秒）。兜底清理"传了图就关页面"的残留。
     mistake_image_ttl_seconds: int = Field(default=2 * 60 * 60, ge=60)
 
+    # --- 家长权限（V1.0） -------------------------------------------------
+    # 可选的**引导 / 恢复**入口：在 `.env` 里写一次 `ADMIN_PASSWORD`，服务启动时
+    # 把它哈希后写进数据库，随后应当从 `.env` 删掉（数据库里只有 scrypt 哈希）。
+    # 之所以保留这条路：家长密码忘了时，改 `.env` 重启即可重新拿到后台，
+    # 不必去动数据库文件。
+    # `repr=False`：这个字段不该出现在 `repr(settings)` / 日志里。
+    admin_password: str = Field(default="", repr=False)
+    # 家长后台一次登录换到的令牌能用多久（秒）。令牌只在进程内存里，
+    # 重启后所有人重新登录——家庭场景里这比"签名密钥要持久化"更简单可靠。
+    admin_session_ttl_seconds: int = Field(default=2 * 60 * 60, ge=60, le=86400)
+    # 防暴力：`admin_login_window_seconds` 内最多允许失败这么多次。
+    admin_max_failed_logins: int = Field(default=5, ge=1, le=25)
+    admin_login_window_seconds: int = Field(default=15 * 60, ge=60, le=86400)
+
+    # --- 数据备份（V1.0） -------------------------------------------------
+    # 自动备份总开关：启动时若距今超过间隔就补一次，之后按间隔循环。
+    backup_enabled: bool = True
+    # 备份目录（相对路径按 `backend/` 解析，与 DATABASE_PATH 同一规则）。
+    # **清理只认这个目录里符合命名规范的文件**，别的任何东西都不碰。
+    backup_dir: str = "data/backups"
+    # 两次备份之间的最小间隔（小时）。
+    backup_interval_hours: float = Field(default=12.0, gt=0, le=720)
+    # 保留期（天）。家庭场景按 spec 取 14 或 30。
+    backup_retention_days: int = Field(default=14, ge=1, le=365)
+    # 备份完成后是否立刻对新文件跑一次 `PRAGMA integrity_check` + 行数核对。
+    backup_verify: bool = True
+
     # --- 跨域（前端独立端口启动时需要） ------------------------------------
     cors_allow_origins: str = "*"
 
@@ -143,6 +170,7 @@ class Settings(BaseSettings):
         "local_llm_base_url",
         "local_llm_model",
         "mistake_image_dir",
+        "backup_dir",
     )
     @classmethod
     def _strip_blank(cls, value: str) -> str:
@@ -184,6 +212,19 @@ class Settings(BaseSettings):
         会把图片写到两个地方，清理时就会漏。
         """
         raw = Path(self.mistake_image_dir).expanduser()
+        if raw.is_absolute():
+            return raw
+        return (BACKEND_ROOT / raw).resolve()
+
+    @property
+    def backup_path(self) -> Path:
+        """备份目录的绝对路径。
+
+        与 `mistake_image_path` 完全相同的解析规则：相对路径按 `backend/` 解析。
+        备份清理会**删除**文件，所以这个路径必须由配置统一给出、只解析一次——
+        让清理逻辑自己去拼路径，就有了"删错目录"的面。
+        """
+        raw = Path(self.backup_dir).expanduser()
         if raw.is_absolute():
             return raw
         return (BACKEND_ROOT / raw).resolve()

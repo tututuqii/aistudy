@@ -1,13 +1,18 @@
 <!DOCTYPE html>
 <!--
-  家长后台（V0.9）：把「最近学得怎么样」放在首页，完整聊天只是次级查看。
+  家长后台（V0.9 读画像；V1.0 加家长登录、配置页面与备份）。
 
   设计约束（照 spec 来）：
   - 不引入任何图表库：科目分布与提示分布用纯 CSS 的条形；
   - 所有数字来自 `/api/profile/summary`（后端确定性聚合），页面**不做二次统计**；
   - 口径（今日学习时间 / 独立完成比例 / 知识点粒度）直接展示在页面上——
     家长看到的每个数字都有定义可依；
-  - 学生身份沿用学生端 localStorage 里的 `aiStudy.studentId`（同一台设备）。
+  - 学生身份沿用学生端 localStorage 里的 `aiStudy.studentId`（同一台设备）；
+  - V1.0：这一页的数据全部要求家长令牌（`X-Admin-Token`，存 sessionStorage，
+    关标签页即失效）。令牌缺失时后端返回 401，页面只显示登录框，
+    **不显示任何学习数据**——学生背下这个网址也读不到内容。
+  - V1.0：配置表单由 `GET /api/admin/settings` 返回的元数据渲染，
+    页面不再抄一份"可选项清单"，前后端不可能对不上。
 -->
 <html lang="zh-CN">
   <head>
@@ -27,6 +32,10 @@
         --warn-soft: #fff7e6;
       }
       * { box-sizing: border-box; }
+      /* `[hidden]` 必须赢：任何一条显式 `display` 规则（下面 .field 就是）
+         都会盖掉浏览器的默认 `display:none`，否则"登录前不该看到的表单项"
+         会照样出现在屏幕上。 */
+      [hidden] { display: none !important; }
       body {
         margin: 0;
         background: var(--bg);
@@ -81,17 +90,66 @@
       .messages p { margin: 4px 0 10px; white-space: pre-wrap; word-break: break-word; }
       footer { color: var(--muted); font-size: 12px; margin-top: 22px; }
       footer ul { padding-left: 18px; margin: 6px 0; }
+      /* --- V1.0：登录门与家长表单 --- */
+      #gate { max-width: 420px; margin: 40px auto; }
+      #gate form { display: flex; flex-direction: column; gap: 10px; }
+      #gate input, #panel input, #panel select {
+        font: inherit; padding: 9px 10px; border: 1px solid var(--line);
+        border-radius: 8px; background: #fff; color: var(--ink); width: 100%;
+      }
+      .field { display: grid; gap: 4px; margin-bottom: 10px; }
+      .field label { font-size: 13px; color: var(--muted); }
+      .field .hint { font-size: 12px; color: var(--muted); }
+      .row { display: flex; align-items: center; gap: 10px; }
+      .row input[type="checkbox"] { width: auto; }
+      button.primary {
+        font: inherit; background: var(--accent); color: #fff; border: 0;
+        border-radius: 8px; padding: 10px 14px; cursor: pointer;
+      }
+      button.plain {
+        font: inherit; background: #fff; color: var(--accent);
+        border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; cursor: pointer;
+      }
+      button:disabled { opacity: .55; cursor: default; }
+      .form-msg { font-size: 13px; min-height: 18px; }
+      .form-msg.err { color: #b42318; }
+      .form-msg.ok { color: #15803d; }
+      #settings-form { max-width: 520px; }
+      .backup-state { font-size: 13px; color: var(--muted); margin-bottom: 10px; }
+      .tag { display: inline-block; font-size: 12px; padding: 1px 7px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); }
+      .tag.bad { background: #fdecec; color: #b42318; }
     </style>
   </head>
   <body>
     <header>
       <h1>家长后台 · 学习画像</h1>
       <span class="sub" id="generated"></span>
+      <span class="sub" id="who"></span>
       <a href="/">← 回到学生端</a>
+      <button class="plain" id="logout" type="button" hidden>退出登录</button>
     </header>
     <main>
       <div id="notice" class="notice" hidden></div>
 
+      <!-- V1.0：家长身份门。没有它下面的数据一个都不显示（后端也会 401）。 -->
+      <section class="card" id="gate">
+        <h2 id="gate-title">家长登录</h2>
+        <form id="gate-form" autocomplete="off">
+          <div class="field">
+            <label for="gate-password" id="gate-label">家长密码</label>
+            <input id="gate-password" type="password" placeholder="请输入家长密码" />
+            <span class="hint" id="gate-hint">这台设备还没有设置家长密码，请先设一个（至少 8 位）。</span>
+          </div>
+          <div class="field" id="gate-confirm-field" hidden>
+            <label for="gate-confirm">再输入一次新密码</label>
+            <input id="gate-confirm" type="password" placeholder="确认新密码" />
+          </div>
+          <button class="primary" type="submit" id="gate-submit">登录</button>
+          <div class="form-msg" id="gate-msg"></div>
+        </form>
+      </section>
+
+      <div id="panel" hidden>
       <div class="grid">
         <section class="card">
           <h2>今日</h2>
@@ -159,10 +217,47 @@
         <ul class="sessions" id="sessions"></ul>
       </section>
 
+      <!-- V1.0 配置页面：表单由接口返回的元数据渲染，页面不抄第二份可选值 -->
+      <section class="card" style="margin-top: 14px">
+        <h2>家长设置</h2>
+        <div class="caption" style="margin-bottom: 10px">
+          改完点「保存」即刻生效，不需要重启服务。教学严格程度只影响
+          提示升级的快慢，不会改变「什么时候才给完整答案」。
+        </div>
+        <form id="settings-form" autocomplete="off"></form>
+        <div class="row" style="margin-top: 6px">
+          <button class="primary" type="submit" form="settings-form" id="settings-save">保存</button>
+          <button class="plain" type="button" id="password-toggle">修改家长密码</button>
+        </div>
+        <div class="form-msg" id="settings-msg"></div>
+        <div id="password-box" hidden style="margin-top: 10px">
+          <div class="field">
+            <label for="new-password">新家长密码</label>
+            <input id="new-password" type="password" placeholder="至少 8 位" />
+          </div>
+          <button class="primary" type="button" id="password-save">设置新密码</button>
+          <div class="form-msg" id="password-msg"></div>
+        </div>
+      </section>
+
+      <!-- V1.0 备份 -->
+      <section class="card" style="margin-top: 14px">
+        <h2>数据备份</h2>
+        <div class="backup-state" id="backup-state">—</div>
+        <div class="row">
+          <button class="plain" type="button" id="backup-now">现在备份一次</button>
+        </div>
+        <div class="form-msg" id="backup-msg"></div>
+        <div id="backups" style="margin-top: 10px"></div>
+        <div class="caption" id="restore-hint"></div>
+      </section>
+
       <footer>
         <div>统计口径：</div>
         <ul id="definitions"></ul>
       </footer>
+      </div>
+      <!-- /#panel：家长登录成功后才显示的全部内容 -->
     </main>
     <script src="dashboard.js"></script>
   </body>

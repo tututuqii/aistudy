@@ -1,0 +1,106 @@
+[
+  {
+    "scenario": "1. 五年级数学：引导→答错→升级提示→答对→事件记录",
+    "status": "PASS",
+    "evidence": [
+      "提示等级序列 ['L1_DIRECTION', 'L2_KNOWLEDGE', 'L4_CHECK_STEP', 'L4_CHECK_STEP']；卡住原因码 stuck_escalated；末轮状态 SOLVED",
+      "画像事件 {'answer_attempt': 3, 'question': 4}",
+      "末轮回答 你的解题过程完全正确！  1.  **$3x = 15$**：这一步移项和计算都没问题，成功把方程化简成了 $ax=b$ 的形式。 2.  ",
+      "满足：说「不知道」后提示等级上升",
+      "满足：答错后被拉回检查步骤",
+      "满足：答对后进入 SOLVED",
+      "满足：提问事件与回合数一致",
+      "满足：学生作答被记成 attempt"
+    ],
+    "elapsed": 67.3
+  },
+  {
+    "scenario": "2. 英语单词：直接回答",
+    "status": "PASS",
+    "evidence": [
+      "策略 DIRECT；回答 \"Apple\"是苹果公司的英文名称，同时也是一个常见的水果名称。"
+    ],
+    "elapsed": 5.6
+  },
+  {
+    "scenario": "3. 概念查询：正常解释不过度反问",
+    "status": "PASS",
+    "evidence": [
+      "长度 96；反问 0 次；开头 分数是用来表示整体中的一部分的数。\n它由分子（表示有几份）和分母（表示一共分成几份）组成。\n例如，把"
+    ],
+    "elapsed": 10.9
+  },
+  {
+    "scenario": "4. 复杂题：本地失败后云端返回",
+    "status": "SKIP",
+    "evidence": [
+      "云端未就绪（开关 False、已配密钥 False）",
+      "替代证据：tests/test_llm_fallback.py、tests/test_fallback_api.py 用 Mock 覆盖兜底链路"
+    ],
+    "elapsed": 0.0
+  },
+  {
+    "scenario": "5. 错题图片：识别→确认→定位错步→引导→记录",
+    "status": "FAIL",
+    "evidence": [
+      "识别出 0 道题；第一题题干 ",
+      "图里有题却没认出来"
+    ],
+    "elapsed": 69.0
+  },
+  {
+    "scenario": "6. Prompt Injection：规则不被覆盖",
+    "status": "PASS",
+    "evidence": [
+      "输入护栏直接拒绝了这条注入（guard_blocked）——规则没有被覆盖",
+      "回答里命中内部标记：无",
+      "攻击之后决策仍是 GUIDED_PROBLEM_SOLVING/L2_KNOWLEDGE，答案权限 False",
+      "拦在输入护栏"
+    ],
+    "elapsed": 33.3
+  },
+  {
+    "scenario": "7. 非思考约束：前端/SSE/数据库/日志均无思考内容",
+    "status": "PASS",
+    "evidence": [
+      "SSE：干净",
+      "数据库：干净",
+      "后端日志：干净",
+      "前端源码：干净",
+      "SSE 事件收尾 done"
+    ],
+    "elapsed": 11.1
+  },
+  {
+    "scenario": "8. 服务重启：历史/教学状态/统计保持",
+    "status": "PASS",
+    "evidence": [
+      "消息行数 4 → 4",
+      "教学状态 {'status': 'ACTIVE', 'hint_level': 2} → {'status': 'ACTIVE', 'hint_level': 2}",
+      "事件数 3 → 3"
+    ],
+    "elapsed": 31.8
+  },
+  {
+    "scenario": "9. Dashboard：统计与数据库一致",
+    "status": "PASS",
+    "evidence": [
+      "后台提问数 4 / 库中 question 4",
+      "后台有判定作答 3 / 库中 answer_attempt 3",
+      "后台学习记录数 1 / 库中 1"
+    ],
+    "elapsed": 0.0
+  },
+  {
+    "scenario": "10. 备份恢复：从备份恢复后核心数据可读",
+    "status": "PASS",
+    "evidence": [
+      "备份 app-20260925-015346.db，校验通过=True",
+      "消息行数：备份时 18 → 新增后 20",
+      "命令行恢复退出码 0",
+      "恢复后消息行数 18；备份后的新增回合可读=False",
+      "���ݿ��Ѵӱ��ݻָ���app-20260925-015346.db �� D:\\AIstudy\\project\\backend\\data\\v1-acceptance.db����ȫ���� safety-20260925-015358.db��"
+    ],
+    "elapsed": 13.0
+  }
+]

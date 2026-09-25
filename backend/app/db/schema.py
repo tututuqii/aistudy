@@ -25,8 +25,9 @@ from __future__ import annotations
 
 #: 当前期望的表结构版本，等于 MIGRATIONS 里最大的版本号
 #: v2 = V0.6.3 引入 `teaching_states`；v3 = V0.6.6 给 `messages` 加教学元数据列；
-#: v4 = V0.6.7 引入 `mistake_workflows`（图片错题分析）
-SCHEMA_VERSION = 5
+#: v4 = V0.6.7 引入 `mistake_workflows`（图片错题分析）；v5 = V0.9 引入画像三张表；
+#: v6 = V1.0 引入 `app_settings`（家长配置项 + 家长密码哈希）
+SCHEMA_VERSION = 6
 
 #: 学生身份（V0.4 为「设备本地匿名标识」，不是登录账号）
 _TABLE_STUDENTS = """
@@ -325,6 +326,27 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_mistakes_workflow
     ON mistakes (workflow_id)
 """
 
+#: 家长配置项与后台凭据（V1.0）：一台设备一份的**键值**表。
+#:
+#: 为什么不加列到 `students`：这台设备的"学生是谁、几年级"与"云端开没开、
+#: 教学多严格"是**应用级**配置，不是某个匿名设备标识的属性——家长可能从
+#: 自己手机打开后台，那时 `X-Student-Id` 与学生学习用的根本不是同一个值。
+#: 存成一行 KV，读写都只认键，避免出现"配置跟着哪台设备走"这种说不清的状态。
+#:
+#: 为什么不建一张强类型的单行表：这一版只有 6 个键，且取值集合会随版本增加；
+#: KV + 领域层校验（`app/admin/taxonomy.py` 是唯一词表）比每次加一项就迁移一次
+#: 表结构更稳。**校验不在这里做**：数据层不认识配置项的取值。
+#:
+#: `admin_password_hash` 也走这张表，值是 scrypt 自描述串（含盐与参数）。
+#: **明文密码任何情况下都不落库、不落日志。**
+_TABLE_APP_SETTINGS = """
+CREATE TABLE IF NOT EXISTS app_settings (
+    key        TEXT PRIMARY KEY,
+    value      TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+)
+"""
+
 #: 迁移清单：(目标版本号, 该版本的语句)。版本号必须从 1 开始连续递增。
 MIGRATIONS: tuple[tuple[int, tuple[str, ...]], ...] = (
     (
@@ -369,6 +391,10 @@ MIGRATIONS: tuple[tuple[int, tuple[str, ...]], ...] = (
             _INDEX_MISTAKES_BY_WORKFLOW,
         ),
     ),
+    (
+        6,
+        (_TABLE_APP_SETTINGS,),
+    ),
 )
 
 #: 全部业务表，供自检、迁移诊断与测试使用
@@ -381,6 +407,7 @@ TABLES: tuple[str, ...] = (
     "knowledge_points",
     "learning_events",
     "mistakes",
+    "app_settings",
 )
 
 #: 学习事件类型取值（V0.9）。

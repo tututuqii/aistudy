@@ -1190,3 +1190,41 @@ class Repository:
                     ),
                 )
         return cursor.rowcount or 0
+
+    # ------------------------------------------------------------ 家长配置项（V1.0）
+
+    def get_app_setting(self, key: str) -> str | None:
+        """读一个配置项；不存在返回 `None`（**不填默认值**，那是领域层的事）。"""
+        with self.database.connect() as connection:
+            row = connection.execute(
+                "SELECT value FROM app_settings WHERE key = ?", (key,)
+            ).fetchone()
+        return None if row is None else row["value"]
+
+    def list_app_settings(self) -> dict[str, str]:
+        """全部配置项（键 → 值）。数量是个位数，整份读没有代价。"""
+        with self.database.connect() as connection:
+            rows = connection.execute(
+                "SELECT key, value FROM app_settings ORDER BY key"
+            ).fetchall()
+        return {row["key"]: row["value"] for row in rows}
+
+    def put_app_setting(self, key: str, value: str) -> None:
+        """写入一个配置项（存在即覆盖）。"""
+        with self.database.connect() as connection:
+            with connection:
+                connection.execute(
+                    "INSERT INTO app_settings (key, value, updated_at) VALUES (?, ?, ?) "
+                    "ON CONFLICT(key) DO UPDATE SET value = excluded.value, "
+                    "updated_at = excluded.updated_at",
+                    (key, value, _now()),
+                )
+
+    def delete_app_setting(self, key: str) -> bool:
+        """删掉一个配置项（回到"未设置"状态）。返回是否真的删了东西。"""
+        with self.database.connect() as connection:
+            with connection:
+                cursor = connection.execute(
+                    "DELETE FROM app_settings WHERE key = ?", (key,)
+                )
+        return cursor.rowcount > 0

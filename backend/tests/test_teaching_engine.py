@@ -265,6 +265,8 @@ def test_only_the_reset_route_exposes_teaching_state(client) -> None:  # type: i
     V0.6.7 的错题分析是**另一个入口**（`/api/mistake/…`），它复用教学引擎
     但不暴露教学状态，所以教学路径的断言保持原样；整张路径面则补上它。
     V0.9 的家长后台（`/api/profile/…`）同理：读的是学习画像，不是教学状态。
+    V1.0 开了家长自己的路由（`/api/admin/…`：登录、配置、备份），它们同样
+    **不暴露教学状态**——教学严格程度是经编排层进状态机的，没有 HTTP 口子。
     """
     paths = set(client.get("/openapi.json").json()["paths"])
     assert paths == {
@@ -288,6 +290,14 @@ def test_only_the_reset_route_exposes_teaching_state(client) -> None:  # type: i
         "/api/profile/summary",
         "/api/profile/sessions",
         "/api/profile/sessions/{session_id}/messages",
+        # V1.0 家长权限 / 配置页面 / 备份（除 status 与 login 外全部要令牌）
+        "/api/admin/status",
+        "/api/admin/login",
+        "/api/admin/logout",
+        "/api/admin/password",
+        "/api/admin/settings",
+        "/api/admin/backups",
+        "/api/admin/backups/{name}/verify",
     }
     teaching_paths = sorted(path for path in paths if "teaching" in path.lower())
     assert teaching_paths == ["/api/sessions/{session_id}/teaching/reset"]
