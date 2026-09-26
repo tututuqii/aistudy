@@ -19,7 +19,7 @@ from pathlib import Path
 import pytest
 
 from app.backup.errors import BackupError, BackupNotFoundError, InvalidBackupNameError
-from app.backup.store import BACKUP_NAME_PATTERN, BackupStore
+from app.backup.store import BACKUP_NAME_PATTERN, BackupFile, BackupStore
 from app.db.repository import Repository
 from app.db.schema import SCHEMA_VERSION
 
@@ -148,6 +148,167 @@ def test_verify_reports_on_an_existing_file(store: BackupStore) -> None:
 
     assert report.ok is True
     assert report.row_counts["sessions"] == 1
+
+
+# -------------------------------------------- 发布顺序（缺陷 D-01 的修复）
+
+
+def test_manifest_is_written_before_the_database_becomes_visible(
+    store: BackupStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """清单必须先落地，`.db` 才能出现——顺序反过来就会留出一个真实的误报窗口。
+
+    `list()` 用 `.db` 认文件、用同名 `.json` 认结论。备份与校验期间
+    （真库越大这个窗口越长）如果 `.db` 已经在最终名字上，家长刷新页面就会看到
+    一份"未验证"的备份——它其实马上就要通过了。
+    """
+    seeded_repository(store)
+    observed: dict[str, bool] = {}
+    real_replace = os.replace
+
+    def spy_replace(src, dst, *args, **kwargs):  # noqa: ANN001
+        target = Path(dst)
+        if target.suffix == ".db":  # 清单那次换名不算，只看库被发布的那一刻
+            observed["manifest_already_there"] = target.with_suffix(".json").is_file()
+            observed["db_already_there"] = target.is_file()
+        return real_replace(src, dst, *args, **kwargs)
+
+    monkeypatch.setattr(os, "replace", spy_replace)
+    created = store.create()
+
+    assert created.verified is True
+    assert observed["manifest_already_there"] is True, "发布那一刻清单还没写"
+    assert observed["db_already_there"] is False, "库还没发布时最终名字上不该有文件"
+
+
+def test_verify_rewrites_a_visible_manifest_without_a_readable_gap(
+    store: BackupStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """家长点"校验一次"重写的是**已经对外可见**的清单，必须整体换名落地。
+
+    原来那句 `write_text` 先截断再写：并发的那次 `list()` 读到半截 JSON 时
+    `_read_manifest` 只能按"读不出来"处理，那份好端端的备份就瞬时变成"未验证"。
+    """
+    seeded_repository(store)
+    created = store.create()
+    replacements: list[tuple[str, str]] = []
+    real_replace = os.replace
+
+    def spy_replace(src, dst, *args, **kwargs):  # noqa: ANN001
+        replacements.append((Path(src).name, Path(dst).name))
+        return real_replace(src, dst, *args, **kwargs)
+
+    manifest = created.path.with_suffix(".json")
+    monkeypatch.setattr(os, "replace", spy_replace)
+    report = store.verify(created.name)
+
+    assert report.ok is True
+    assert (manifest.name + ".part", manifest.name) in replacements, (
+        f"清单必须是换名落地，而不是原地截断重写：{replacements}"
+    )
+    assert not list(store.root.glob("*.part")), "写完不该留下临时件"
+    assert store.list()[0].verified is True
+
+
+def test_a_backup_is_invisible_to_list_until_it_is_verified(
+    store: BackupStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """校验进行中的那一刻：目录里**没有**任何可被列表承认的备份。
+
+    这就是启动补跑那条用例原先偶发失败的形状——轮询看到 `.db` 出现就断言
+    `verified`，而清单还没写。现在这一刻列表必须是空的。
+    """
+    seeded_repository(store)
+    seen: dict[str, object] = {}
+    real_inspect = BackupStore._inspect
+
+    def spy_inspect(self: BackupStore, path: Path):  # noqa: ANN001
+        report = real_inspect(self, path)
+        seen["listed"] = [item.name for item in self.list()]
+        seen["db_files"] = sorted(p.name for p in self.root.glob("*.db"))
+        seen["staging_suffix"] = path.name.endswith(".part")
+        return report
+
+    monkeypatch.setattr(BackupStore, "_inspect", spy_inspect)
+    created = store.create()
+
+    assert seen["listed"] == [], "备份进行中的半成品不得出现在列表里"
+    assert seen["db_files"] == []
+    assert seen["staging_suffix"] is True
+    assert store.list()[0].name == created.name
+    assert store.list()[0].verified is True
+
+
+def test_a_failed_backup_leaves_no_database_no_manifest_and_no_staging(
+    store: BackupStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """失败路径要一个字节都不留：半成品、清单、`.part` 全都不许存在。"""
+    seeded_repository(store)
+    from app.backup.store import VerificationReport
+
+    monkeypatch.setattr(
+        BackupStore,
+        "_inspect",
+        lambda self, path: VerificationReport(False, "fake", 0, {}, ("注入的坏备份",)),
+    )
+
+    with pytest.raises(BackupError):
+        store.create()
+
+    assert store.list() == []
+    assert list(store.root.iterdir()) == [], "失败后目录里不该留下任何文件"
+
+
+def test_a_stale_part_file_blocks_nothing_and_is_never_listed(
+    store: BackupStore,
+) -> None:
+    """上次崩在发布之前留下的 `.part`：不挡新的备份、不进列表、也不被清理认领。
+
+    BK-04 的"只删规范命名文件"这条边界不因临时名而放宽——所以这里断言的是
+    "它存在也完全无害"，而不是"会被回收"。
+    """
+    seeded_repository(store)
+    store.ensure_ready()
+    stale = store.root / "app-20200101-000000.db.part"
+    stale.write_bytes(b"half a database")
+    touch_old(stale, RETENTION_DAYS * 2)
+
+    created = store.create()
+
+    assert created.verified is True
+    assert [item.name for item in store.list()] == [created.name]
+    assert store.purge_expired() == [], "临时名不在清理的承认范围内"
+    assert stale.is_file()
+
+
+def test_concurrent_creates_never_share_a_file_name(store: BackupStore) -> None:
+    """两个线程同一秒各备份一次：`-N` 序号那段是"先查再写"，必须整段在锁里。
+
+    不加锁时两边都会算出同一个名字，后写完的那份会把前一份盖掉——
+    列表上看到 2 份、其实只有 1 份，而且先返回的那条 `BackupFile` 描述的是
+    一个已经被换掉的内容。
+    """
+    import threading
+    from concurrent.futures import ThreadPoolExecutor
+
+    seeded_repository(store)
+    barrier = threading.Barrier(2)
+    stamp = time.time()
+
+    def one() -> BackupFile:
+        barrier.wait()
+        return store.create(now=stamp)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        files = [future.result() for future in (pool.submit(one), pool.submit(one))]
+
+    names = sorted(item.name for item in files)
+    assert len(set(names)) == 2, f"两份备份撞在同一个名字上：{names}"
+    assert all(item.verified for item in files)
+    assert all(item.report is not None and item.report.row_counts.get("sessions") == 1
+               for item in files), "每份都得是写完并校验过的整份"
+    assert len(store.list()) == 2
+    assert not list(store.root.glob("*.part"))
 
 
 # ---------------------------------------------------------------- 删除边界

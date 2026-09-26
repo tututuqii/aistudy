@@ -75,9 +75,9 @@ CLASSIFIER_SYSTEM_PROMPT = f"""你是「AI 学习助手」的问题分类器。�
 - needs_guidance: 布尔值
 
 判断要点：
-- 问某个词或句子的意思、要求翻译 → translation
-- 问事实、定义、公式、时间、人物 → fact
-- 问为什么、原理、区别、作用 → concept
+- 问某个**外文**词或句子的意思、要求翻译 → translation
+- 问一个确定的值：数量、时间、地点、人物、公式、化学式、定理原文 → fact
+- 问一个概念**是什么 / 什么意思 / 表示什么**，或问为什么、原理、区别、作用 → concept
 - 给出具体题目问怎么做、怎么解、求值 → problem_solving
 - 明确是作业题、课后题 → homework
 - 要求出题、给练习题 → practice
@@ -94,6 +94,9 @@ CLASSIFIER_SYSTEM_PROMPT = f"""你是「AI 学习助手」的问题分类器。�
 示例：
 学生问题：长方形面积公式是什么
 {{"subject": "math", "question_type": "fact", "difficulty": "unknown", "needs_guidance": false}}
+
+学生问题：什么是质数
+{{"subject": "math", "question_type": "concept", "difficulty": "unknown", "needs_guidance": false}}
 
 学生问题：这道方程怎么做
 {{"subject": "math", "question_type": "problem_solving", "difficulty": "unknown", "needs_guidance": true}}

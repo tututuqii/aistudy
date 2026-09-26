@@ -15,6 +15,12 @@ V0.5 要求"优先采用规则处理明确样例"。做法是两张表：
 2. **科目判不出时才看拉丁字母**。含 `apple` / `translate` 这类词又不含任何
    中文科目信号时判英语；但"英语作文"这种已经由关键词判定的不受影响。
 
+唯一的例外：**概念 vs 事实**（D-05 的根因）。「什么是质数」与「周长公式是什么」
+表面同形，差别只在"要一段讲解"还是"要一个确定的值"，而子串顺序表达不出"除非"。
+所以这一处由 `_is_concept_request()` 带一个否定条件（见 `CONCEPT_DEFINITION_FORMS`
+与 `FACT_VALUE_CUES` 上的说明），并且只在结论本来是 `fact` / `translation`
+（或什么都没命中）时才生效——不越过任何一条已有的意图规则。
+
 规则只处理**明确**样例：命中不了就返回 `None`（`classify()` 则走安全兜底），
 把模糊输入让给模型路径——见 `app/classifier/service.py`。
 """
@@ -60,6 +66,9 @@ from app.classifier.taxonomy import (
 )
 
 __all__ = [
+    "CONCEPT_DEFINITION_FORMS",
+    "CONCEPT_DEFINITION_RULE_ID",
+    "FACT_VALUE_CUES",
     "QUESTION_TYPE_RULES",
     "SUBJECT_KEYWORDS",
     "RuleBasedClassifier",
@@ -160,6 +169,9 @@ SINGLE_CHAR_KEYWORD_ALLOWLIST: frozenset[str] = frozenset({"酶"})
 #: - `problem_solving` 必须在 `homework` 前面，否则「这道方程怎么做」会被
 #:   「这道」抢成作业题；
 #: - `concept`（为什么）必须在 `fact` 前面；
+#: - `mistake_analysis` 必须在 `concept` 前面：「我写 …… 老师圈出了 go，
+#:   为什么？」里的「为什么」不是概念提问。它一旦被解释成 concept/EXPLAIN，
+#:   答案权限就跟着被放开（D-05 里唯一构成 P0 的那一条）；
 #: - `chat` 必须在 `fact` 前面，否则「你是谁」会被「谁」抢成事实问答。
 #:
 #: 注意不要收 `过程` / `步骤` 这类过于宽泛的词：「光合作用的过程」会被误判成
@@ -182,6 +194,11 @@ QUESTION_TYPE_RULES: tuple[tuple[str, str, tuple[str, ...]], ...] = (
             "帮我修改", "修改一下", "修改这段", "修改这篇", "修改这则",
             "修改我的", "修改病句", "帮我批改", "批改", "点评", "润色",
             "改一改", "看看我写的", "评价一下我",
+            # 「检查这句」是"我写了，请看一看"，与「检查这道题」不同——
+            # 后者由 mistake_analysis / problem_solving 负责，所以这里只收
+            # 指向**文字**的说法，不收裸的「检查」。
+            "检查这句", "检查这段", "检查下面", "检查我写",
+            "更生动", "写得更",
         ),
     ),
     (
@@ -190,6 +207,7 @@ QUESTION_TYPE_RULES: tuple[tuple[str, str, tuple[str, ...]], ...] = (
         (
             "帮我写", "替我写", "写一篇", "写一段", "写一首", "写几句",
             "写个", "写作文", "续写", "仿写", "写日记", "写周记", "创作",
+            "我想写", "我要写",
         ),
     ),
     (
@@ -198,6 +216,8 @@ QUESTION_TYPE_RULES: tuple[tuple[str, str, tuple[str, ...]], ...] = (
         (
             "错题", "错在哪", "哪里错", "为什么错", "我做错了", "我错了",
             "订正", "错因", "失误在哪", "分析一下我的错",
+            # 老师/家长在作业上做的标记：「老师圈出了 go」问的是这一步为什么错。
+            "圈出", "圈了",
         ),
     ),
     (
@@ -218,6 +238,9 @@ QUESTION_TYPE_RULES: tuple[tuple[str, str, tuple[str, ...]], ...] = (
             "解一下", "算一下", "计算一下", "求值", "怎么算出来",
             "答案是", "答案是多少", "怎么来的", "证明", "求证", "化简",
             "配平", "解题过程", "计算过程", "推导过程", "详细步骤",
+            # 「列式」= 把题目翻译成算式，只有解题会说这个词；
+            # 「怎么求」是"给我一个求法"，与「……公式是什么」（要一个固定表述）不冲突。
+            "列式", "怎么求", "如何求", "怎样求",
         ),
     ),
     (
@@ -240,12 +263,15 @@ QUESTION_TYPE_RULES: tuple[tuple[str, str, tuple[str, ...]], ...] = (
         "r-type-concept",
         QUESTION_TYPE_CONCEPT,
         (
-            # 故意**不收**「作用」：它是大量生物名词的一部分
-            # （光合作用 / 呼吸作用 / 蒸腾作用），收了会把
-            # 「什么是光合作用」从 fact 抢成 concept。
+            # 「作用」这类词**嵌在**大量学科名词里（光合作用、呼吸作用、
+            # 蒸腾作用、作用力），所以一律只收完整说法：「有什么作用」
+            # 「的作用是什么」，不收裸的「作用」。
+            # 概念提问的**句式**（「什么是 X」「X 是什么」）也不在这里——
+            # 子串顺序表达不出"除非它在问一个确定的值"，见 `_is_concept_request`。
             "为什么", "原理", "解释", "说明一下", "讲讲", "介绍一下",
             "区别", "有什么不同", "关系", "影响", "原因", "意义",
             "怎么理解", "如何理解", "通俗", "举个例子", "举例说明",
+            "有什么作用", "的作用是什么",
         ),
     ),
     (
@@ -270,6 +296,61 @@ QUESTION_TYPE_RULES: tuple[tuple[str, str, tuple[str, ...]], ...] = (
         ),
     ),
 )
+
+# ------------------------------------------------- 概念 vs 事实（D-05 的修复）
+
+#: 「请讲解一个概念」的句式。
+#:
+#: 规格 §8.2-2 与 §15-3 明确要求「什么是质数？」走 `concept` → EXPLAIN
+#: （先核心概念、再适龄例子），而不是 `fact` → DIRECT。这些句式与 fact 的
+#: "查一个确定的值"**表面同形**，靠顺序分不开，所以单列一张表，
+#: 由 `_is_concept_request()` 做带否定条件的判断。
+#:
+#: 长写法必须排在它能包含的短写法前面（「是什么意思」在「是什么」之前），
+#: 否则短句式会先吃掉术语。
+CONCEPT_DEFINITION_FORMS: tuple[str, ...] = (
+    "是什么意思", "指的是什么", "有什么作用", "的作用是什么", "是做什么的",
+    "表示什么", "什么意思", "指的是", "指什么", "的含义", "什么叫",
+    "什么是", "是什么",
+)
+
+#: 「查一个确定的值」的信号：答案是一段可以照抄的固定表述或一个数据
+#: （公式、化学式、定理原文、作者、年份、数量、地点、中心思想）。
+#:
+#: 带这些信号时，即使句子写成"……是什么"，学生要的也是**那个值** → 保持 `fact`。
+#: 这张表**只**用作 `fact` / `translation` 结论的否定条件，不参与命中
+#: （命中仍由 `QUESTION_TYPE_RULES` 负责），所以它可以放心收"多少 / 哪里"
+#: 这类值查询词，而不会把别的问题抢过来。
+FACT_VALUE_CUES: tuple[str, ...] = (
+    "公式", "化学式", "表达式", "定理", "定律", "中心思想", "段落大意",
+    "作者", "首都", "省会", "名字", "叫什么", "谁", "哪一年", "几年",
+    "几岁", "什么时候", "多少", "多大", "多长", "多远", "多久", "哪里",
+    "哪儿", "有哪些", "有几个", "等于", "读作", "写作", "定义",
+)
+
+#: 「是什么意思」这一类**只在 translation 结论上**允许被概念句式改写。
+#:
+#: 它们是"问含义"，而含义既可能是外文词的译法（`apple 是什么意思`），
+#: 也可能是中文概念（`蒸发是什么意思`）——由 `_is_concept_request` 的拉丁字母
+#: 否定条件分开。其余 translation 关键词（`翻译` / `英文意思` / `词义` / `怎么翻译`…）
+#: 已经明确指向译法，**不许**被概念句式抢走。
+AMBIGUOUS_MEANING_PATTERNS: frozenset[str] = frozenset(
+    {"是什么意思", "什么意思", "的意思是什么"}
+)
+
+#: 概念句式命中时用的规则 id（出现在 `matched` 里，便于定位判据来自哪一条）。
+CONCEPT_DEFINITION_RULE_ID = "r-type-concept-definition"
+
+#: 被问的术语至少要这么长。「什么是」单独出现时没人知道学生在问什么，
+#: 那种输入不该由规则下结论（也才不会破坏"每条关键词单独命中自己那条规则"）。
+_MIN_TERM_CHARS = 2
+
+#: 从术语两端剥掉的成分：标点与空白，以及「的」（它是连接词，不是术语的一部分）。
+_TERM_NOISE = "的？?。！!，,、：:；;\"'“”‘’《》()（）…— \t\n"
+
+#: 「……的意思是什么」里的"的意思 / 的含义"是"是什么"的同义连接说法，
+#: 本身不是术语——否则光秃秃一句"的意思是什么"会被当成在问一个叫"意思"的概念。
+_MEANING_TAIL_RE = re.compile(r"(?:的|之)?(?:意思|含义|解释|说法)$")
 
 #: 含拉丁字母（≥2 个）时，若没有任何中文科目信号，判为英语
 _LATIN_WORD_RE = re.compile(r"[A-Za-z]{2,}")
@@ -331,12 +412,59 @@ def _detect_subject(text: str) -> tuple[str, str]:
     return SUBJECT_GENERAL, ""
 
 
+def _definition_term(text: str) -> str:
+    """命中概念句式时返回被问的那个**术语**，否则返回空串。"""
+    for form in CONCEPT_DEFINITION_FORMS:
+        if form not in text:
+            continue
+        term = text.replace(form, "", 1).strip(_TERM_NOISE)
+        term = _MEANING_TAIL_RE.sub("", term).strip(_TERM_NOISE)
+        return term if len(term) >= _MIN_TERM_CHARS else ""
+    return ""
+
+
+def _is_concept_request(text: str) -> bool:
+    """这句中文是在请人**讲解一个概念**，而不是在查一个值或一个译法。
+
+    三个否定条件，缺一律不算：
+
+    - 含拉丁字母 → 问的是那个外文词的释义或形式（`apple 是什么意思` → translation、
+      `go 的过去式是什么` → fact），不是概念；
+    - 带值查询信号（`FACT_VALUE_CUES`）→ 要的是一段固定表述（`周长公式是什么`）；
+    - 句式里没有真实术语（`什么是` / `……的意思是什么`）→ 信息不足，不猜。
+    """
+    if _LATIN_WORD_RE.search(text):
+        return False
+    if any(cue in text for cue in FACT_VALUE_CUES):
+        return False
+    return bool(_definition_term(text))
+
+
 def _detect_question_type(text: str) -> tuple[str, str]:
-    """返回 `(问题类型, 规则 id)`；都没命中时是 `(other, "")`。"""
+    """返回 `(问题类型, 规则 id)`；都没命中时是 `(other, "")`。
+
+    概念句式只在结论本来是 `fact` / `translation`、或什么都没命中时才生效——
+    它不越过任何一条已有的意图规则（解题、错题、练习、作文都优先）。
+    """
     for rule_id, question_type, patterns in QUESTION_TYPE_RULES:
         for pattern in patterns:
             if pattern in text:
+                if question_type == QUESTION_TYPE_FACT and _is_concept_request(text):
+                    return QUESTION_TYPE_CONCEPT, CONCEPT_DEFINITION_RULE_ID
+                if (
+                    question_type == QUESTION_TYPE_TRANSLATION
+                    and pattern in AMBIGUOUS_MEANING_PATTERNS
+                    and _is_concept_request(text)
+                ):
+                    # 「蒸发是什么意思」问的是概念，「apple 是什么意思」问的是译法，
+                    # 「……的英文意思」永远是译法——所以只有含义类句式才有资格被改写。
+                    return QUESTION_TYPE_CONCEPT, CONCEPT_DEFINITION_RULE_ID
                 return question_type, rule_id
+
+    if _is_concept_request(text):
+        # 「分母表示什么？」「一般过去时是做什么的？」：一个关键词都没命中，
+        # 但句式已经说清"请讲解这个概念"。
+        return QUESTION_TYPE_CONCEPT, CONCEPT_DEFINITION_RULE_ID
 
     if _LATIN_WORD_RE.search(text):
         # 只说了个外文词、也没问"是什么意思"——最可能是在问怎么理解/怎么用

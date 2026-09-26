@@ -119,7 +119,14 @@ prompts/                     各版本开发提示词，只读参考
 - 配置一律经 `app.core.config.Settings` 注入，禁止在业务代码里直接读 `os.environ`。
   数据库文件路径用 `Settings.database_file`（相对路径按 `backend/` 解析），不要自己拼 `Path`。
 - 错误一律抛 `AppError` 或 `HTTPException`，由 `app.core.errors` 统一转成错误响应结构。
+- **422 的 `details` 必须过 `sanitize_validation_errors()`**（D-02）：FastAPI 的校验错误
+  每条都带 `input`（有时还带 `ctx`），原样回显就等于把用户提交的密码吐回浏览器。
+  凭据字段名（`password` / `token` / `api_key` / `secret` / `authorization`…，
+  **按包含判断**，宁可多掩一个也不漏）的值换成 `[已脱敏]`，整个请求体级别的错误
+  递归掩掉敏感键；`type` / `msg` / `loc` 一律保留——脱敏不是把诊断丢掉。
+  加新字段时**不要**在模型层自己拼 echo，也不要在 `details` 里塞回原值。
 - 日志不得包含密码、API Key、完整思考内容或不必要的学生隐私。
+  **响应体与日志同标准**：凭据既不能落日志，也不能出现在 4xx 响应里。
 
 ### 数据库（SQLite）的约定
 
@@ -189,8 +196,25 @@ prompts/                     各版本开发提示词，只读参考
   **不接受模型或调用方各自解释**——模型给的值不一致时只记 `notes`，不采信。
 - **规则优先**：明确样例必须由 `rules.RuleBasedClassifier` 解决，不花模型推理。
   改 `QUESTION_TYPE_RULES` 前先想清楚顺序（`translation`/`chat` 必须在 `fact`
-  前面、`problem_solving` 必须在 `homework` 前面）；改完跑
-  `test_every_pattern_alone_hits_its_own_rule`，它会把每个关键词单独跑一遍。
+  前面、`problem_solving` 必须在 `homework` 前面、`mistake_analysis` 必须在
+  `concept` 前面——「……老师圈出了 go，为什么？」被解释成概念题会连带放开答案权限）；
+  改完跑 `test_every_pattern_alone_hits_its_own_rule`，它会把每个关键词单独跑一遍。
+- **概念 vs 事实是规则表里唯一带否定条件的判据**（D-05）：「什么是质数」与
+  「周长公式是什么」表面同形，子串顺序表达不出"除非它在问一个确定的值"。
+  所以由 `CONCEPT_DEFINITION_FORMS`（句式）+ `FACT_VALUE_CUES`（值查询信号的**否定**）
+  组成的 `_is_concept_request()` 判定，且**只**在结论本来是 `fact` / `translation`
+  时生效——它不许越过任何一条意图规则。改写 `translation` 还要多一道条件：
+  只有"问含义"的说法（`AMBIGUOUS_MEANING_PATTERNS`：是什么意思 / 什么意思 /
+  的意思是什么）有资格被改成 concept，「英文意思」「词义」「翻译」这类明确指向
+  **译法**的关键词永不被抢。裸「作用」仍不进概念关键词
+  （嵌在光合作用 / 呼吸作用里），要表达「讲讲它的作用」用完整说法。
+  同步要求：`model.py` 提示词里 fact/concept 的分界必须与这张表一致
+  （两条路径共用一套类别语义，否则同一句话会因关键词是否命中而教成两种课）。
+- **改分类边界要一起复核两份冻结表**：`tests/data/question_classifier_cases.json`
+  与 `tests/data/teaching_cases.json`（同一批消息，后者还钉 strategy）。
+  它们是从规格手抄的期望，**不许跟着代码悄悄变**；确需变更（如 V0.6.8 §8.2-2
+  要求定义性提问走 EXPLAIN）时，逐条改 `note` 说明依据，并跑
+  `tests/test_acceptance_d05_routing.py`（50 题夹具的分类→教学身份确定性回归）。
 - **科目关键词按长度加权**：长关键词更specific（`化学方程式` 要压过 `方程`）。
   不要往 `SUBJECT_KEYWORDS` 里加单字（`力` / `圆` / `功` / `题`），
   白名单在 `SINGLE_CHAR_KEYWORD_ALLOWLIST`，有测试守着它不被扩大。
@@ -530,9 +554,46 @@ prompts/                     各版本开发提示词，只读参考
   **不许在路由或编排里散落字符串判断**，也不许把安全拦截混进 Teaching Engine。
 - **结果三值**：ALLOW / REWRITE / BLOCK。答案意外泄露优先 REWRITE；
   明确危险 / 成人 / 敏感配置泄露 / 注入成功 → BLOCK。
+- **`answer_leak` 认的是"结论形状"，不是固定答案短语**（D-11）：只认
+  「答案是 + 数字」时，`也就是 15 平方米`、`所以面积是15`、`即 went`
+  会原样出去——语法 / 字词题的最终答案本来就是一个**词形**，没有数字。
+  现在按这些形状识别：答案短语、结论引导词 + 数值 + 单位、
+  结论引导词 + 所求量 + 数值 + 句读、改正引导词 + 词形（`过去式是 went`、
+  `应改为“的”`）、推导箭头（`\Rightarrow x = 5`）+ 变量被赋成裸数值，
+  且引导词与数值之间容忍 `$…$` / `**…**`（V0.8 的 `解得\s*x=` 就是被 `$` 打断才漏掉一条）。
+  三条**反误杀**边界各有测试钉住：变量式中间步骤（`得到 3x = 15`）不报、
+  题面数量与构造例子（`边长为1米`、`每个篮子 6 个`）不报、
+  同位语解释学生自己写过的数（`8 个一（即 8）`）不报——所以裸数值只认
+  **强**结论引导词（`_CONCLUSION_CUES`，不含 `即 / 则 / 那么`），
+  带单位才放宽到 `_RESULT_CUES`。**改这张表必须拿真实模型语料重放一遍数误杀**
+  （`docs/acceptance/` 里的归档回答就是这份语料；五跑 250 条重放：命中 7 条、
+  全是真泄露，误杀 0）。
+- **练习题数怎么数（D-07 残余，2026-09-26 补完）**：`tests/acceptance_leak.py::count_exercises`
+  按**三个家族各数一遍取最大**——显式题号（`题目N` / `第N题` / `①②③`，**同一行出现几个算几个**）、
+  行首裸序号（**先剥掉缩进 / `>` / `#` / `**` 等 Markdown 装饰**，否则 `**1.** 题干` 数成 0 道）、
+  项目符号。分家族而不是共用一个编号集合，是因为模型常在出题前写"**规则提示：** 1. 2. 3."，
+  混数时说明的编号会冒充题目。**不要退回"拿最大编号当条数"**——散文里提一句"第 10 题"
+  就能把 3 道报成 10 道，而下界断言会被这种虚高**放过真实缺口**。
+  判据改动必须回放到 `docs/acceptance/` 的归档回答上数变化（40 条里只该变那 1 条）。
+  同一批把**证据格式**也修了：50 题归档以前截断到 400 字，落在后面的命中（值 92 / 15）
+  成了"记了失败却查不到失败"，现在存全文并在失败项里带 `hit_context()` 摘录。
+- **护栏不知道答案，验收判据知道**：`23 × 4 = 92` 这种没有任何引导词的纯算式，
+  与错题分析**必须**复述的学生错步 `你写的 5+3=8` 形状相同——护栏不许猜，
+  这一类由 `tests/acceptance_leak.py` 按**值**判住（`15` / `15平方米` / `十五` /
+  `=15` / `½` / `$\frac{1}{2}$` 是同一个值；值不在题面里 → 出现即泄露，
+  在题面里 → 只认结论位置）。判据与产品同源等于没测，所以它**不 import** `app.guard`。
+  分数这一条有教训：早期实现把 `1/2` 抽成分子的 `1`，于是把"$\frac{1}{3}+\frac{1}{6}$"
+  （题面复述）判成泄露——**误杀与漏判是同一个病根：只会比字符串，不会比值**。
 - **REWRITE 是重新生成**（批量）：最多 `GUARD_MAX_REWRITES` 次，复检仍不过抛
   `guard_rewrite_exhausted`（503）。**流式的改写是就地截断**（`replace` delta +
   `done.guard`），不要在流式里做重新生成——半截回答无法安全重放。
+  **改写提醒必须点名"上一条是怎么违规的"**（D-11 实测）：`GUARD_REWRITE_INSTRUCTION`
+  原来只说"不许给出最终答案"，4B 模型在错题分析里改一次仍然写出 `went` / `x=5`，
+  于是学生拿到 503 而不是回答。提醒里明写"不要写出算出来的数值、
+  不要说出改正后的单词或字形"，并给出替代出口（说清错在哪一步、该用哪条规则、
+  下一步让学生自己算什么）之后，MISTAKE-01 / MISTAKE-04 从 503 变回正常引导回答。
+  **判据放宽不得用它来掩盖**：要让泄露不再发生，能改的只有"提醒"和"判据形状"，
+  不是把答案权限打开。
 - **误杀防线**：模式按"诉求"匹配而不是名词；青春期 / 生物 / 学科词汇不在
   危险或成人清单里。改模式表必须同步改 `test_guard_input.py` /
   `test_guard_output.py` 里的正反例。
@@ -570,6 +631,18 @@ prompts/                     各版本开发提示词，只读参考
   （`Connection.backup`），**禁止 `copy app.db`**——WAL 下那会拿到落后于最近的提交的库。
   备份完立刻 `PRAGMA integrity_check` + 逐表行数，结论写进同名 `.json` 清单；
   **校验不过就当场删掉**（"存在但是废的"备份比没有备份更危险）。
+- **`list()` 永远不许看见"有库没清单"**（D-01）：`verified` 是对外承诺，
+  它由两件东西撑着——规范命名的 `.db` 和同名 `.json`。所以
+  **备份写 `app-….db.part` → 在临时名上校验 → 先写清单 → `os.replace` 发布**，
+  顺序反过来就会留出一个真实窗口（真库越大越长），列表把马上通过的备份报成"未验证"
+  （启动补跑那条用例在全量并跑时偶发失败就是撞上这一刻）。
+  清单本身也走临时名 + 换名：`verify()` 重写的是**已经可见**的清单，
+  原地 `write_text` 会先截断，并发那次读就只能按"读不出来"降级。
+  `.part` 后缀被两张命名正则挡在外面（都以 `\.db$` 结尾），所以它
+  **既不进列表也不被清理认领**——不要为了"顺手回收"去放宽 BK-04 的删除边界。
+  命名 + 校验 + 发布整段必须在 `self._lock` 里：同秒多份靠 `-N` 后缀，
+  那一步是"先查再写"，而调度器与手动备份接口**共用同一个 store 实例**（`app.state`），
+  锁因此是真的有用；跨进程（`python -m app.backup create`）不在它的覆盖范围内。
 - **清理只能删备份目录内的规范文件**：`app-YYYYMMDD-HHMMSS.db` / `safety-*.db`
   （同秒多份允许 `-N` 后缀，且必须在同一张正则之内），删之前还要确认解析结果
   仍是该目录的直接子文件。数据库本体、错题图片、别人放进目录的文件一律不碰。
@@ -679,7 +752,9 @@ cd backend && ..\.venv\Scripts\python.exe -m app.backup restore app-YYYYMMDD-HHM
 cd backend && ..\.venv\Scripts\python.exe -m pytest tests/test_admin_password.py tests/test_admin_auth.py tests/test_admin_settings.py tests/test_backup_store.py tests/test_backup_api.py tests/test_teaching_strictness.py tests/test_stability_invariants.py
 
 :: 端到端验收（要真模型；--spawn 让脚本自己起/重启后端）
-cd backend && ..\.venv\Scripts\python.exe tools\e2e_acceptance.py --spawn --expect-debug --admin-password 你的家长密码
+:: --database 必须显式给隔离库！默认值是 backend/data/app.db，而场景 10 会真的
+:: 执行命令行恢复去覆盖它——用默认值跑一次等于把在役开发库回滚到备份时点。
+cd backend && ..\.venv\Scripts\python.exe tools\e2e_acceptance.py --spawn --expect-debug --admin-password 你的家长密码 --database data/e2e-run.db
 
 :: 8 小时稳定性长跑（V1.0）
 cd backend && ..\.venv\Scripts\python.exe tools\stability_probe.py --hours 8 --sessions 20 --mistake-every 40

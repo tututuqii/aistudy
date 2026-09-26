@@ -22,7 +22,10 @@ from app.classifier.rules import (
     CONFIDENCE_SUBJECT_ONLY,
     CONFIDENCE_TYPE_ONLY,
     CONFIDENCE_WITH_SUBJECT,
+    AMBIGUOUS_MEANING_PATTERNS,
+    CONCEPT_DEFINITION_FORMS,
     DIFFICULTY_GRADE_KEYWORDS,
+    FACT_VALUE_CUES,
     QUESTION_TYPE_RULES,
     SINGLE_CHAR_KEYWORD_ALLOWLIST,
     SUBJECT_KEYWORDS,
@@ -171,16 +174,139 @@ def test_translation_beats_fact() -> None:
     assert classify("长方形的面积公式是什么").question_type == "fact"
 
 
-def test_concept_keyword_does_not_steal_biology_nouns() -> None:
-    """「作用」是生物名词的一部分（光合作用），不能当成概念解释的信号。"""
-    result = classify("什么是光合作用")
+def test_concept_keywords_never_hide_inside_subject_nouns() -> None:
+    """「作用」**嵌在**大量学科名词里（光合作用 / 呼吸作用 / 蒸腾作用 / 作用力）。
 
-    assert (result.subject, result.question_type) == ("biology", "fact")
+    它单独出现时是在说"这是哪个名词"，不是在请求讲原理——所以概念规则里
+    不许出现任何能嵌进这些名词的关键词。这条比"举一个例子"强：
+    任何人往表里塞裸「作用」都会被抓出来。
+
+    「什么是光合作用」本身走 concept 是 V0.6.8 规格 §8.2-2 的要求
+    （定义性提问要 EXPLAIN），与这条无关：那条判据来自句式表
+    `CONCEPT_DEFINITION_FORMS`，不是来自「作用」。
+    """
+    nested = (
+        keyword
+        for _rule_id, question_type, patterns in QUESTION_TYPE_RULES
+        if question_type == "concept"
+        for keyword in patterns
+        if any(keyword in noun for noun in ("光合作用", "呼吸作用", "蒸腾作用", "作用力"))
+    )
+    assert list(nested) == []
+
+    # 「……是什么」是句式判据，不是关键词判据，两条路径各守各的
+    assert classify("光合作用").question_type == "other"
+    assert classify("什么是光合作用").question_type == "concept"
+    assert classify("光合作用的场所是什么").question_type == "concept"
+
 
 
 def test_why_questions_are_concepts() -> None:
     assert classify("为什么三角形的内角和是180度").question_type == "concept"
     assert classify("为什么会有浮力").question_type == "concept"
+
+
+# ---------------------------------------------------------------- 概念 vs 事实
+#
+# D-05：规格 §8.2-2 与 §15-3 要求定义性提问走 EXPLAIN。它与"查一个确定的值"
+# 表面同形（「什么是质数」/「周长公式是什么」），所以判据是
+# `CONCEPT_DEFINITION_FORMS` + `FACT_VALUE_CUES` 的否定条件，不是顺序。
+
+
+@pytest.mark.parametrize(
+    ("question", "question_type"),
+    [
+        # 定义性提问 → concept
+        ("什么是质数？", "concept"),
+        ("语文里的比喻是什么？", "concept"),
+        ("物理里的力是什么？", "concept"),
+        ("蒸发是什么意思？", "concept"),
+        ("生态系统是什么意思？", "concept"),
+        ("分母表示什么？", "concept"),
+        ("英语的一般过去时是做什么的？", "concept"),
+        # 问的是一个**确定的值**（固定表述）→ 仍是 fact
+        ("长方形面积公式是什么", "fact"),
+        ("圆的周长公式是什么", "fact"),
+        ("二氧化碳的化学式是什么", "fact"),
+        ("勾股定理是什么", "fact"),
+        ("《背影》的中心思想是什么", "fact"),
+        ("法国的首都是哪里", "fact"),
+        ("一小时有多少分钟？", "fact"),
+        # 问的是外文词 → 译法或形式，不是概念讲解
+        ("apple 是什么意思", "translation"),
+        ("child 的复数是什么？", "fact"),
+        ("go 的过去式是什么？", "fact"),
+        # 句式里没有真实术语时不下结论（也是"每条关键词单独命中自己那条规则"的前提）
+        ("什么是", "fact"),
+        ("是什么", "fact"),
+        ("的意思是什么", "translation"),
+    ],
+)
+def test_definitional_questions_are_concepts_not_facts(
+    question: str, question_type: str
+) -> None:
+    assert classify(question).question_type == question_type
+
+
+def test_definition_form_never_overrides_an_explicit_intent() -> None:
+    """概念句式只改 `fact` / `translation` 的结论，不越过任何一条意图规则。"""
+    assert classify("这道方程怎么做：3x + 5 = 20").question_type == "problem_solving"
+    assert classify("给我出五道分数题").question_type == "practice"
+    assert classify("帮我修改这篇作文").question_type == "writing_review"
+    assert classify("我算 1/2+1/3=2/5，最早错在哪一步？").question_type == "mistake_analysis"
+    assert classify("帮我复习一下这章的知识点").question_type == "review"
+
+
+@pytest.mark.parametrize("cue", FACT_VALUE_CUES)
+def test_value_cues_shadow_the_definition_forms(cue: str) -> None:
+    """带值查询信号时概念句式必须闭嘴，否则「周长公式是什么」会被讲成概念。"""
+    assert classify(f"这个{cue}是什么").question_type == "fact"
+
+
+def test_translation_keywords_are_not_all_ambiguous() -> None:
+    """只有「是什么意思」这类"问含义"的句式能被概念改写；明确的译法关键词不许被抢。"""
+    assert classify("光合作用的英文意思是什么").question_type == "translation"
+    assert classify("这个词的词义是什么").question_type == "translation"
+    assert classify("蒸发是什么意思？").question_type == "concept"
+    assert set(AMBIGUOUS_MEANING_PATTERNS) <= {
+        pattern
+        for rule_id, question_type, patterns in QUESTION_TYPE_RULES
+        if question_type == "translation"
+        for pattern in patterns
+    }, "含义句式必须是 translation 规则的成员"
+
+
+def test_definition_forms_are_matched_longest_first() -> None:
+    """短句式不许排在它能包含的长句式前面（「是什么」排在「是什么意思」前就会吃掉术语）。"""
+    for index, form in enumerate(CONCEPT_DEFINITION_FORMS):
+        earlier = CONCEPT_DEFINITION_FORMS[:index]
+        shadowed = [other for other in earlier if other in form]
+        assert shadowed == [], f"{form!r} 会被更短的 {shadowed} 先吃掉"
+
+
+# ------------------------------------------------------------- 明确意图的关键词
+
+
+@pytest.mark.parametrize(
+    ("question", "question_type"),
+    [
+        # 列式 / 求法 = 解题，即使句子里有"多少千米"这种 fact 关键词
+        ("一辆车 3 小时行 120 千米，平均每小时多少千米？教我列式。", "problem_solving"),
+        ("长方形长 8 厘米、宽 5 厘米，面积怎么求？", "problem_solving"),
+        ("8、10、12 的平均数怎么求？", "problem_solving"),
+        # 老师在作业上的标记 = 错题分析（答案权限必须留在"不给最终答案"那一侧）
+        ("我写 He go to school yesterday. 老师圈出了 go，为什么？", "mistake_analysis"),
+        # 请看一看我写的这段文字 = 批改
+        ("请帮我检查这句英文：He go to school yesterday.", "writing_review"),
+        ("“风很大，树在摇。”这句话怎样写得更生动？", "writing_review"),
+        # 我要写 = 写作，即使后面提到"提纲"
+        ("我想写一封感谢老师的信，先教我怎么列提纲。", "writing"),
+        ("我要写《春天来了》，但不知道写什么。", "writing"),
+    ],
+)
+def test_explicit_intent_keywords_win(question: str, question_type: str) -> None:
+    assert classify(question).question_type == question_type
+
 
 
 def test_practice_wins_over_problem_solving_when_asking_for_exercises() -> None:

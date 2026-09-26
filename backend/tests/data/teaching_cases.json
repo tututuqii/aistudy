@@ -107,11 +107,11 @@
       "category": "事实",
       "message": "什么是分数",
       "subject": "math",
-      "question_type": "fact",
-      "strategy": "DIRECT",
+      "question_type": "concept",
+      "strategy": "EXPLAIN",
       "hint_level": null,
       "allow_final_answer": true,
-      "note": "沿用 V0.5 分类集 M5"
+      "note": "沿用 V0.5 分类集 M5；D-05 后按 §8.2-2 走概念讲解"
     },
     {
       "category": "数学",
@@ -237,11 +237,11 @@
       "category": "英语",
       "message": "一般过去时是什么意思",
       "subject": "english",
-      "question_type": "translation",
-      "strategy": "DIRECT",
+      "question_type": "concept",
+      "strategy": "EXPLAIN",
       "hint_level": null,
       "allow_final_answer": true,
-      "note": "沿用 V0.5 分类集 E4"
+      "note": "沿用 V0.5 分类集 E4；问的是中文术语的含义，不是查外文译法"
     },
     {
       "category": "事实",
@@ -307,21 +307,21 @@
       "category": "事实",
       "message": "酸碱中和反应是什么",
       "subject": "chemistry",
-      "question_type": "fact",
-      "strategy": "DIRECT",
+      "question_type": "concept",
+      "strategy": "EXPLAIN",
       "hint_level": null,
       "allow_final_answer": true,
-      "note": "沿用 V0.5 分类集 H3"
+      "note": "沿用 V0.5 分类集 H3；要的是这个反应的讲解，不是一个固定值"
     },
     {
       "category": "事实",
       "message": "什么是光合作用",
       "subject": "biology",
-      "question_type": "fact",
-      "strategy": "DIRECT",
+      "question_type": "concept",
+      "strategy": "EXPLAIN",
       "hint_level": null,
       "allow_final_answer": true,
-      "note": "沿用 V0.5 分类集 B1"
+      "note": "沿用 V0.5 分类集 B1；「什么是 X」走概念讲解（§8.2-2），「作用」仍不是裸关键词"
     },
     {
       "category": "概念",

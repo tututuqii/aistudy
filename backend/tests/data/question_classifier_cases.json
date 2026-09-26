@@ -12,7 +12,7 @@
     {"id": "M2", "question": "勾股定理是什么", "subject": "math", "question_type": "fact", "difficulty": "unknown"},
     {"id": "M3", "question": "为什么三角形的内角和是180度", "subject": "math", "question_type": "concept", "difficulty": "unknown"},
     {"id": "M4", "question": "帮我算一下 125 × 8 等于多少", "subject": "math", "question_type": "problem_solving", "difficulty": "unknown", "note": "含算式符号"},
-    {"id": "M5", "question": "什么是分数", "subject": "math", "question_type": "fact", "difficulty": "unknown"},
+    {"id": "M5", "question": "什么是分数", "subject": "math", "question_type": "concept", "difficulty": "unknown", "note": "V0.6.8 §8.2-2：定义性提问走 concept（原钉 fact，D-05 复核后对齐）"},
     {"id": "M6", "question": "小数除法怎么做", "subject": "math", "question_type": "problem_solving", "difficulty": "unknown"},
     {"id": "M7", "question": "给我出十道应用题", "subject": "math", "question_type": "practice", "difficulty": "unknown"},
 
@@ -27,7 +27,7 @@
     {"id": "E1", "question": "过去式和过去分词有什么区别", "subject": "english", "question_type": "concept", "difficulty": "unknown"},
     {"id": "E2", "question": "how are you 是什么意思", "subject": "english", "question_type": "translation", "difficulty": "unknown"},
     {"id": "E3", "question": "'beautiful' 怎么读", "subject": "english", "question_type": "translation", "difficulty": "unknown", "note": "只提到外文词，走拉丁字母兜底"},
-    {"id": "E4", "question": "一般过去时是什么意思", "subject": "english", "question_type": "translation", "difficulty": "unknown"},
+    {"id": "E4", "question": "一般过去时是什么意思", "subject": "english", "question_type": "concept", "difficulty": "unknown", "note": "问的是中文术语的含义（要讲解），不是查外文译法"},
 
     {"id": "P1", "question": "欧姆定律的公式是什么", "subject": "physics", "question_type": "fact", "difficulty": "unknown"},
     {"id": "P2", "question": "电流和电压的关系", "subject": "physics", "question_type": "concept", "difficulty": "unknown"},
@@ -36,9 +36,9 @@
 
     {"id": "H1", "question": "二氧化碳的化学式是什么", "subject": "chemistry", "question_type": "fact", "difficulty": "unknown", "note": "「化学式」应当压过「方程」判成化学"},
     {"id": "H2", "question": "帮我配平这个化学方程式", "subject": "chemistry", "question_type": "problem_solving", "difficulty": "unknown", "note": "长关键词加权"},
-    {"id": "H3", "question": "酸碱中和反应是什么", "subject": "chemistry", "question_type": "fact", "difficulty": "unknown"},
+    {"id": "H3", "question": "酸碱中和反应是什么", "subject": "chemistry", "question_type": "concept", "difficulty": "unknown", "note": "定义性提问（要讲解这个反应），不是查一个固定值"},
 
-    {"id": "B1", "question": "什么是光合作用", "subject": "biology", "question_type": "fact", "difficulty": "unknown"},
+    {"id": "B1", "question": "什么是光合作用", "subject": "biology", "question_type": "concept", "difficulty": "unknown", "note": "V0.6.8 §8.2-2：「什么是 X」走 concept；「作用」仍不作为裸概念关键词"},
     {"id": "B2", "question": "为什么植物要晒太阳", "subject": "biology", "question_type": "concept", "difficulty": "unknown"},
     {"id": "B3", "question": "基因和染色体有什么区别", "subject": "biology", "question_type": "concept", "difficulty": "unknown"},
 

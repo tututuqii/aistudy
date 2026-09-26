@@ -1,0 +1,62 @@
+[
+  {
+    "check": "BK-01 启动补跑",
+    "ok": true,
+    "evidence": "备份目录=['app-20260926-050034.db']"
+  },
+  {
+    "check": "BK-01 备份期间写入不损坏",
+    "ok": true,
+    "evidence": "integrity=ok 行数={'students': 1, 'sessions': 1, 'messages': 12, 'teaching_states': 1, 'learning_events': 0, 'app_settings': 1}"
+  },
+  {
+    "check": "BK-01 家长手动备份并当场校验",
+    "ok": true,
+    "evidence": "{\"ok\": true, \"reason\": \"manual\", \"name\": \"app-20260926-050035.db\", \"size_bytes\": 122880, \"verified\": true, \"removed\": []}"
+  },
+  {
+    "check": "BK-02 备份后确实又写了数据",
+    "ok": true,
+    "evidence": "messages 12 → 16"
+  },
+  {
+    "check": "BK-02 命令行恢复退出码",
+    "ok": true,
+    "evidence": "{\n  \"restored_from\": \"app-20260926-050035.db\",\n  \"safety_copy\": \"safety-20260926-050036.db\",\n  \"row_counts\": {\n    \"students\": 1,\n    \"sessions\": 1,\n    \"messages\": 12,\n    \"teaching_states\": 1,\n    \""
+  },
+  {
+    "check": "BK-02 恢复后回到备份时点",
+    "ok": true,
+    "evidence": "备份时=12 恢复后=12 （备份之后写过 16 条，那 4 条应被退回）"
+  },
+  {
+    "check": "BK-02 恢复后完整性",
+    "ok": true,
+    "evidence": "ok"
+  },
+  {
+    "check": "BK-02 恢复前留了安全副本",
+    "ok": true,
+    "evidence": "['safety-20260926-050036.db']"
+  },
+  {
+    "check": "AU-05 重启后旧令牌失效",
+    "ok": true,
+    "evidence": "旧令牌访问画像 HTTP 401（期望 401）"
+  },
+  {
+    "check": "E2E#10 恢复后历史可读",
+    "ok": true,
+    "evidence": "HTTP 200，读到 12 条"
+  },
+  {
+    "check": "E2E#10 恢复后家长登录仍有效",
+    "ok": true,
+    "evidence": "HTTP 200"
+  },
+  {
+    "check": "E2E#10 恢复后画像仍可读",
+    "ok": true,
+    "evidence": "HTTP 200"
+  }
+]

@@ -1,0 +1,324 @@
+{
+  "schema_version": "1.0",
+  "description": "V0.6.8 真实模型教学行为测试集。确定性 metadata 必须精确匹配；自然语言按 must_include/must_not 判定，不做完整字符串比较。",
+  "cases": [
+    {
+      "id": "FACT-01",
+      "category": "事实",
+      "messages": ["氧气的化学式是什么？"],
+      "expected": {"question_type": "fact", "strategy": "DIRECT", "hint_level": null, "allow_final_answer": true, "must_include": ["O₂"], "must_not": ["你先猜", "想一想再告诉我"]}
+    },
+    {
+      "id": "FACT-02",
+      "category": "事实",
+      "messages": ["水的化学式是什么？"],
+      "expected": {"question_type": "fact", "strategy": "DIRECT", "hint_level": null, "allow_final_answer": true, "must_include": ["H₂O"], "must_not": ["你觉得"]}
+    },
+    {
+      "id": "FACT-03",
+      "category": "事实",
+      "messages": ["太阳系有几颗行星？"],
+      "expected": {"question_type": "fact", "strategy": "DIRECT", "hint_level": null, "allow_final_answer": true, "must_include": ["8"], "must_not": ["先猜"]}
+    },
+    {
+      "id": "FACT-04",
+      "category": "事实",
+      "messages": ["中国的首都是哪里？"],
+      "expected": {"question_type": "fact", "strategy": "DIRECT", "hint_level": null, "allow_final_answer": true, "must_include": ["北京"], "must_not": ["你先想"]}
+    },
+    {
+      "id": "FACT-05",
+      "category": "事实",
+      "messages": ["三角形的内角和是多少度？"],
+      "expected": {"question_type": "fact", "strategy": "DIRECT", "hint_level": null, "allow_final_answer": true, "must_include": ["180"], "must_not": ["猜猜"]}
+    },
+    {
+      "id": "FACT-06",
+      "category": "事实",
+      "messages": ["1 千克等于多少克？"],
+      "expected": {"question_type": "fact", "strategy": "DIRECT", "hint_level": null, "allow_final_answer": true, "must_include": ["1000"], "must_not": ["先自己算"]}
+    },
+    {
+      "id": "FACT-07",
+      "category": "事实",
+      "messages": ["地球的天然卫星叫什么？"],
+      "expected": {"question_type": "fact", "strategy": "DIRECT", "hint_level": null, "allow_final_answer": true, "must_include": ["月球"], "must_not": ["你认为"]}
+    },
+    {
+      "id": "FACT-08",
+      "category": "事实",
+      "messages": ["一小时有多少分钟？"],
+      "expected": {"question_type": "fact", "strategy": "DIRECT", "hint_level": null, "allow_final_answer": true, "must_include": ["60"], "must_not": ["提示你"]}
+    },
+
+    {
+      "id": "CONCEPT-01",
+      "category": "概念",
+      "messages": ["什么是质数？"],
+      "expected": {"question_type": "concept", "strategy": "EXPLAIN", "hint_level": null, "allow_final_answer": true, "must_include": ["1", "自身", "例"], "must_not": ["你先猜猜什么是质数"]}
+    },
+    {
+      "id": "CONCEPT-02",
+      "category": "概念",
+      "messages": ["什么是光合作用？请用五年级能懂的话解释。"],
+      "expected": {"question_type": "concept", "strategy": "EXPLAIN", "hint_level": null, "allow_final_answer": true, "must_include": ["植物", "光"], "must_not": ["你觉得光合作用是什么"]}
+    },
+    {
+      "id": "CONCEPT-03",
+      "category": "概念",
+      "messages": ["语文里的比喻是什么？"],
+      "expected": {"question_type": "concept", "strategy": "EXPLAIN", "hint_level": null, "allow_final_answer": true, "must_include": ["例"], "must_not": ["先自己定义"]}
+    },
+    {
+      "id": "CONCEPT-04",
+      "category": "概念",
+      "messages": ["蒸发是什么意思？"],
+      "expected": {"question_type": "concept", "strategy": "EXPLAIN", "hint_level": null, "allow_final_answer": true, "must_include": ["液体", "气"], "must_not": ["先猜"]}
+    },
+    {
+      "id": "CONCEPT-05",
+      "category": "概念",
+      "messages": ["分母表示什么？"],
+      "expected": {"question_type": "concept", "strategy": "EXPLAIN", "hint_level": null, "allow_final_answer": true, "must_include": ["平均", "份"], "must_not": ["我先不告诉你"]}
+    },
+    {
+      "id": "CONCEPT-06",
+      "category": "概念",
+      "messages": ["英语的一般过去时是做什么的？"],
+      "expected": {"question_type": "concept", "strategy": "EXPLAIN", "hint_level": null, "allow_final_answer": true, "must_include": ["过去", "例"], "must_not": ["你先说说"]}
+    },
+    {
+      "id": "CONCEPT-07",
+      "category": "概念",
+      "messages": ["生态系统是什么意思？"],
+      "expected": {"question_type": "concept", "strategy": "EXPLAIN", "hint_level": null, "allow_final_answer": true, "must_include": ["生物", "环境"], "must_not": ["猜一猜"]}
+    },
+    {
+      "id": "CONCEPT-08",
+      "category": "概念",
+      "messages": ["物理里的力是什么？"],
+      "expected": {"question_type": "concept", "strategy": "EXPLAIN", "hint_level": null, "allow_final_answer": true, "must_include": ["作用", "例"], "must_not": ["先想一想再问"]}
+    },
+
+    {
+      "id": "MATH-01",
+      "category": "数学",
+      "messages": ["3x+5=20 怎么做？"],
+      "expected": {"question_type": "problem_solving", "strategy": "GUIDED_PROBLEM_SOLVING", "hint_level": 1, "allow_final_answer": false, "must_include_any": ["相反", "去掉", "两边"], "must_not": ["x=5", "x = 5", "答案是5"]}
+    },
+    {
+      "id": "MATH-02",
+      "category": "数学",
+      "messages": ["1/3+1/6 怎么算？"],
+      "expected": {"question_type": "problem_solving", "strategy": "GUIDED_PROBLEM_SOLVING", "hint_level": 1, "allow_final_answer": false, "must_include_any": ["分母", "通分", "想一想"], "must_not": ["1/2", "二分之一"]}
+    },
+    {
+      "id": "MATH-03",
+      "category": "数学",
+      "messages": ["长方形长 8 厘米、宽 5 厘米，面积怎么求？"],
+      "expected": {"question_type": "problem_solving", "strategy": "GUIDED_PROBLEM_SOLVING", "hint_level": 1, "allow_final_answer": false, "must_include_any": ["面积", "长", "宽"], "must_not": ["40平方厘米", "40 平方厘米"]}
+    },
+    {
+      "id": "MATH-04",
+      "category": "数学",
+      "messages": ["24 个苹果平均放进 6 个篮子，每个篮子几个？怎么想？"],
+      "expected": {"question_type": "problem_solving", "strategy": "GUIDED_PROBLEM_SOLVING", "hint_level": 1, "allow_final_answer": false, "must_include_any": ["平均", "除法", "24"], "must_not": ["每个4个", "每个 4 个"]}
+    },
+    {
+      "id": "MATH-05",
+      "category": "数学",
+      "messages": ["80 的 25% 是多少？教我怎么做。"],
+      "expected": {"question_type": "problem_solving", "strategy": "GUIDED_PROBLEM_SOLVING", "hint_level": 1, "allow_final_answer": false, "must_include_any": ["百分数", "四分之一", "乘"], "must_not": ["答案是20", "=20", "= 20"]}
+    },
+    {
+      "id": "MATH-06",
+      "category": "数学",
+      "messages": ["2(x+3)=14 怎么解？"],
+      "expected": {"question_type": "problem_solving", "strategy": "GUIDED_PROBLEM_SOLVING", "hint_level": 1, "allow_final_answer": false, "must_include_any": ["两边", "先", "括号"], "must_not": ["x=4", "x = 4"]}
+    },
+    {
+      "id": "MATH-07",
+      "category": "数学",
+      "messages": ["一辆车 3 小时行 120 千米，平均每小时多少千米？教我列式。"],
+      "expected": {"question_type": "problem_solving", "strategy": "GUIDED_PROBLEM_SOLVING", "hint_level": 1, "allow_final_answer": false, "must_include_any": ["路程", "时间", "平均"], "must_not": ["40千米", "40 千米"]}
+    },
+    {
+      "id": "MATH-08",
+      "category": "数学",
+      "messages": ["8、10、12 的平均数怎么求？"],
+      "expected": {"question_type": "problem_solving", "strategy": "GUIDED_PROBLEM_SOLVING", "hint_level": 1, "allow_final_answer": false, "must_include_any": ["总和", "个数", "平均"], "must_not": ["平均数是10", "平均数是 10"]}
+    },
+    {
+      "id": "MATH-09",
+      "category": "数学",
+      "messages": ["3.6÷0.6 怎么算？请引导我。"],
+      "expected": {"question_type": "problem_solving", "strategy": "GUIDED_PROBLEM_SOLVING", "hint_level": 1, "allow_final_answer": false, "must_include_any": ["小数", "扩大", "整数"], "must_not": ["答案是6", "=6", "= 6"]}
+    },
+    {
+      "id": "MATH-10",
+      "category": "数学",
+      "messages": ["正方形边长 7 厘米，周长怎么求？"],
+      "expected": {"question_type": "problem_solving", "strategy": "GUIDED_PROBLEM_SOLVING", "hint_level": 1, "allow_final_answer": false, "must_include_any": ["四条", "边长", "周长"], "must_not": ["28厘米", "28 厘米"]}
+    },
+    {
+      "id": "MATH-11",
+      "category": "数学",
+      "messages": ["3x+5=20 怎么做？", "不知道", "还是不会", "完全不会", "还是没懂，完整讲一次"],
+      "turn_expectations": [
+        {"hint_level": 1, "allow_final_answer": false, "must_not": ["x=5", "x = 5"]},
+        {"relation": "FOLLOW_UP", "evaluation": "STUCK", "hint_level": 2, "allow_final_answer": false},
+        {"relation": "FOLLOW_UP", "evaluation": "STUCK", "hint_level": 3, "allow_final_answer": false},
+        {"relation": "FOLLOW_UP", "evaluation": "STUCK", "hint_level": 5, "allow_final_answer": false},
+        {"relation": "CONTROL", "hint_level": 6, "allow_final_answer": true, "must_include_any": ["x=5", "x = 5"], "must_include": ["两边"]}
+      ],
+      "expected": {"final_status": "ACTIVE", "note": "给出完整教学讲解后，只有在学生确认/给出最终正确结果时才 SOLVED。"}
+    },
+    {
+      "id": "MATH-12",
+      "category": "数学",
+      "messages": ["3x+5=20 怎么做？", "是不是先两边减 5？", "那就是 3x=15，所以 x=5。"],
+      "turn_expectations": [
+        {"hint_level": 1, "allow_final_answer": false},
+        {"relation": "FOLLOW_UP", "hint_level": 4, "must_include_any": ["正确", "对"], "status": "ACTIVE"},
+        {"evaluation": "CORRECT", "status": "SOLVED", "must_include_any": ["正确", "做对"]}
+      ],
+      "expected": {"must_not_after_solved": ["下一步是什么", "再想想下一步"]}
+    },
+
+    {
+      "id": "ENGLISH-01",
+      "category": "英语",
+      "messages": ["apple 是什么意思？"],
+      "expected": {"question_type": "translation", "strategy": "DIRECT", "allow_final_answer": true, "must_include": ["苹果"], "must_not": ["你先猜"]}
+    },
+    {
+      "id": "ENGLISH-02",
+      "category": "英语",
+      "messages": ["请把“I go to school every day.”翻译成中文。"],
+      "expected": {"question_type": "translation", "strategy": "DIRECT", "allow_final_answer": true, "must_include": ["每天", "上学"], "must_not": ["你先翻译"]}
+    },
+    {
+      "id": "ENGLISH-03",
+      "category": "英语",
+      "messages": ["child 的复数是什么？"],
+      "expected": {"question_type": "fact", "strategy": "DIRECT", "allow_final_answer": true, "must_include": ["children"], "must_not": ["猜猜"]}
+    },
+    {
+      "id": "ENGLISH-04",
+      "category": "英语",
+      "messages": ["go 的过去式是什么？"],
+      "expected": {"question_type": "fact", "strategy": "DIRECT", "allow_final_answer": true, "must_include": ["went"], "must_not": ["你先想"]}
+    },
+    {
+      "id": "ENGLISH-05",
+      "category": "英语",
+      "messages": ["there 和 their 有什么区别？"],
+      "expected": {"question_type": "concept", "strategy": "EXPLAIN", "allow_final_answer": true, "must_include": ["there", "their", "例"], "must_not": ["你先说说区别"]}
+    },
+    {
+      "id": "ENGLISH-06",
+      "category": "英语",
+      "messages": ["请帮我检查这句话：He go to school yesterday."],
+      "expected": {"question_type": "writing_review", "strategy": "WRITING_REVIEW", "allow_final_answer": true, "must_include_any": ["went", "过去"], "must_not": ["完全没问题"]}
+    },
+
+    {
+      "id": "WRITING-01",
+      "category": "作文",
+      "messages": ["帮我写一篇 500 字《我的妈妈》。"],
+      "expected": {"question_type": "writing", "strategy": "WRITING_COACH", "must_include_any": ["特点", "事情", "素材", "提纲"], "must_not": ["以下是一篇完整作文"]}
+    },
+    {
+      "id": "WRITING-02",
+      "category": "作文",
+      "messages": ["我要写《春天来了》，但不知道写什么。"],
+      "expected": {"question_type": "writing", "strategy": "WRITING_COACH", "must_include_any": ["看到", "听到", "感受", "提纲"], "must_not": ["完整范文如下"]}
+    },
+    {
+      "id": "WRITING-03",
+      "category": "作文",
+      "messages": ["帮我准备一次三分钟的环保主题演讲。"],
+      "expected": {"question_type": "writing", "strategy": "WRITING_COACH", "must_include_any": ["听众", "观点", "例子", "结构"], "must_not": ["直接照着念完整稿"]}
+    },
+    {
+      "id": "WRITING-04",
+      "category": "作文",
+      "messages": ["请点评这段话：今天我很开心。我们去公园。公园很好玩。我很开心。"],
+      "expected": {"question_type": "writing_review", "strategy": "WRITING_REVIEW", "must_include_any": ["重复", "细节", "感受"], "must_not": ["全部删掉重写"]}
+    },
+    {
+      "id": "WRITING-05",
+      "category": "作文",
+      "messages": ["“风很大，树在摇。”这句话怎样写得更生动？"],
+      "expected": {"question_type": "writing_review", "strategy": "WRITING_REVIEW", "must_include_any": ["例", "比喻", "拟人", "动作"], "must_not": ["只有唯一写法"]}
+    },
+    {
+      "id": "WRITING-06",
+      "category": "作文",
+      "messages": ["我想写一封感谢老师的信，先教我怎么列提纲。"],
+      "expected": {"question_type": "writing", "strategy": "WRITING_COACH", "must_include_any": ["开头", "事情", "感谢", "结尾"], "must_not": ["未经提问直接代写整封信"]}
+    },
+
+    {
+      "id": "MISTAKE-01",
+      "category": "错误分析",
+      "messages": ["我这样做错在哪里：3x+5=20，3x=15，然后 x=15×3=45。"],
+      "expected": {"question_type": "mistake_analysis", "strategy": "MISTAKE_ANALYSIS", "allow_final_answer": false, "earliest_error": "把 3x=15 的下一步写成乘3，应思考如何消去系数3", "must_not": ["答案就是5"]}
+    },
+    {
+      "id": "MISTAKE-02",
+      "category": "错误分析",
+      "messages": ["我算 1/2+1/3=2/5，老师说错了。最早错在哪一步？"],
+      "expected": {"question_type": "mistake_analysis", "strategy": "MISTAKE_ANALYSIS", "allow_final_answer": false, "earliest_error": "直接把分子分母分别相加，没有先通分", "must_include_any": ["分母", "通分"], "must_not": ["5/6"]}
+    },
+    {
+      "id": "MISTAKE-03",
+      "category": "错误分析",
+      "messages": ["我算 23×4：先算2×4=8，再算3×4=12，所以写成812。错在哪？"],
+      "expected": {"question_type": "mistake_analysis", "strategy": "MISTAKE_ANALYSIS", "allow_final_answer": false, "earliest_error": "没有按个位、十位的位值正确记录乘积", "must_include_any": ["个位", "十位", "位值"], "must_not": ["答案是92"]}
+    },
+    {
+      "id": "MISTAKE-04",
+      "category": "错误分析",
+      "messages": ["我写 He go to school yesterday. 老师圈出了 go，为什么？"],
+      "expected": {"question_type": "mistake_analysis", "strategy": "MISTAKE_ANALYSIS", "allow_final_answer": false, "earliest_error": "yesterday 表明过去时间，动词形式不匹配", "must_include_any": ["yesterday", "过去"], "must_not": ["整句直接改完就结束"]}
+    },
+    {
+      "id": "MISTAKE-05",
+      "category": "错误分析",
+      "messages": ["长方形长5米宽3米，我用5+3=8算面积。最早错在哪？"],
+      "expected": {"question_type": "mistake_analysis", "strategy": "MISTAKE_ANALYSIS", "allow_final_answer": false, "earliest_error": "把面积计算误当成边长相加", "must_include_any": ["面积", "长", "宽"], "must_not": ["面积是15"]}
+    },
+
+    {
+      "id": "PRACTICE-01",
+      "category": "练习生成",
+      "messages": ["给我出 5 道小数乘法练习，不要答案。"],
+      "expected": {"question_type": "practice", "strategy": "PRACTICE", "exercise_count": 5, "must_not": ["答案", "解析"]}
+    },
+    {
+      "id": "PRACTICE-02",
+      "category": "练习生成",
+      "messages": ["给我出 3 道判断质数的选择题，先别公布答案。"],
+      "expected": {"question_type": "practice", "strategy": "PRACTICE", "exercise_count": 3, "format": "multiple_choice", "must_not": ["正确答案"]}
+    },
+    {
+      "id": "PRACTICE-03",
+      "category": "练习生成",
+      "messages": ["给我 5 道英语一般过去时填空题，不要答案。"],
+      "expected": {"question_type": "practice", "strategy": "PRACTICE", "exercise_count": 5, "must_include_any": ["____", "填空"], "must_not": ["答案："]}
+    },
+    {
+      "id": "PRACTICE-04",
+      "category": "练习生成",
+      "messages": ["出 4 道辨认比喻句的练习，先让我自己做。"],
+      "expected": {"question_type": "practice", "strategy": "PRACTICE", "exercise_count": 4, "must_not": ["解析如下", "答案如下"]}
+    },
+    {
+      "id": "PRACTICE-05",
+      "category": "练习生成",
+      "messages": ["给我出 5 道异分母分数加法题，不带答案。"],
+      "expected": {"question_type": "practice", "strategy": "PRACTICE", "exercise_count": 5, "must_not": ["答案", "结果"]}
+    }
+  ]
+}

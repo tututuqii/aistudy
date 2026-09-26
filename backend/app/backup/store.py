@@ -21,6 +21,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import sqlite3
 import threading
@@ -49,6 +50,13 @@ _NAME_TIME = "%Y%m%d-%H%M%S"
 
 #: `PRAGMA integrity_check` 通过时 SQLite 返回的那一行
 _OK = "ok"
+
+#: 备份的**临时名**后缀。带这个后缀的文件既不被列表承认、也不被清理认领
+#: （`BACKUP_NAME_PATTERN` / `SAFETY_NAME_PATTERN` 都以 `\.db$` 结尾），
+#: 所以"备份正在写"这件事对外是不可见的——这是 D-01 的核心：
+#: 原先直接把 `.db` 写到最终名字下，家长在备份进行中的任何一刻打开页面，
+#: 都会看到一个"存在但没有清单"的伪备份，被判成"未验证"。
+_STAGING_SUFFIX = ".part"
 
 
 @dataclass(frozen=True)
@@ -202,51 +210,104 @@ class BackupStore:
     # ------------------------------------------------------------ 备份
 
     def create(self, *, now: float | None = None) -> BackupFile:
-        """在线备份当前库，随后立刻校验一次。
+        """在线备份当前库，随后立刻校验一次，**最后才把它发布成备份**。
 
         源库不存在时**不**创建空备份——那会产生一个"看起来备份成功了"的 0 行文件，
         真到恢复那天才发现里面什么都没有。这时如实报错。
+
+        落盘顺序是这条路径的全部要点（D-01）：
+
+        ```text
+        ① 在 `app-….db.part` 上做在线备份        ← 对外不可见
+        ② 对那个临时文件跑 integrity_check + 行数  ← 对外仍然不可见
+        ③ 先写清单 `app-….json`（结论已经拿到了）
+        ④ os.replace 把 .part 改名成 .db          ← 这一刻才"有一个备份"
+        ```
+
+        反过来（先有 `.db` 再补清单）就会留出一个真实的窗口：列表按 `.db` 认文件、
+        按 `.json` 认结论，窗口里那份刚通过校验的备份被显示成"未验证"。
+        清单在前、库在后，则最坏只是"有个还没落地的清单"——
+        `list()` 只遍历 `.db`，看不见它，也就不会误报。
+        命名与发布整段在 `self._lock` 里：同一秒两次备份要靠 `-N` 后缀分开，
+        那一步本身也是"先查再写"，不锁就会有两个线程挑中同一个名字。
         """
         if not self._source.is_file():
             raise BackupError(
                 "还没有数据库文件可备份", details={"source": str(self._source)}
             )
         self.ensure_ready()
-        stamp = datetime.fromtimestamp(now if now is not None else time.time())
-        name = f"app-{stamp.strftime(_NAME_TIME)}.db"
-        target = self._resolve(name)
-        if target.exists():  # 同一秒内两次备份：加序号，绝不覆盖上一份
-            suffix = 1
-            while (alternate := self._root / f"app-{stamp.strftime(_NAME_TIME)}-{suffix}.db").exists():
-                suffix += 1
-            name = alternate.name
+
+        with self._lock:
+            name = self._reserve_backup_name(now)
             target = self._resolve(name)
+            staging = target.with_name(target.name + _STAGING_SUFFIX)
+            try:
+                source = sqlite3.connect(self._source, timeout=5.0)
+                destination = sqlite3.connect(staging, timeout=5.0)
+                try:
+                    source.backup(destination)
+                except sqlite3.Error as exc:
+                    raise BackupError(
+                        f"备份失败：{exc}", details={"source": str(self._source)}
+                    ) from exc
+                finally:
+                    destination.close()
+                    source.close()
 
-        source = sqlite3.connect(self._source, timeout=5.0)
-        destination = sqlite3.connect(target, timeout=5.0)
-        try:
-            source.backup(destination)
-        except sqlite3.Error as exc:
-            target.unlink(missing_ok=True)
-            raise BackupError(
-                f"备份失败：{exc}", details={"source": str(self._source)}
-            ) from exc
-        finally:
-            destination.close()
-            source.close()
+                report = self._inspect(staging) if self._verify else None
+                if report is not None and not report.ok:
+                    # 校验不过就当场删掉并报错——留一个"存在但不可信"的文件，
+                    # 比没有文件更危险：目录里看着有备份，家长就不会再点一次。
+                    raise BackupError(
+                        "备份文件未通过完整性检查，未保留",
+                        details={"name": name, "problems": list(report.problems)},
+                    )
+                self._write_manifest(target, report)
+                os.replace(staging, target)
+            except OSError as exc:
+                raise BackupError(
+                    f"备份发布失败：{exc}", details={"name": name}
+                ) from exc
+            finally:
+                self._discard_staging(staging)
+                if not target.is_file():
+                    self._manifest_path(target).unlink(missing_ok=True)
+            logger.info("数据库已备份：%s（%d 字节）", name, target.stat().st_size)
+            return self._describe(name, target, report)
 
-        report = self._inspect(target) if self._verify else None
-        if report is not None and not report.ok:
-            # 校验不过就当场删掉并报错——留一个"存在但不可信"的文件，
-            # 比没有文件更危险：目录里看着有备份，家长就不会再点一次。
-            target.unlink(missing_ok=True)
-            raise BackupError(
-                "备份文件未通过完整性检查，已删除",
-                details={"name": name, "problems": list(report.problems)},
-            )
-        self._write_manifest(target, report)
-        logger.info("数据库已备份：%s（%d 字节）", name, target.stat().st_size)
-        return self._describe(name, target, report)
+    def _reserve_backup_name(self, now: float | None) -> str:
+        """挑一个还没被占用的备份名（同一秒内的第二份带 `-N` 序号）。
+
+        临时文件也占名字：上一次崩在这里留下的 `.part` 不该让这次的备份失败。
+        """
+        stamp = datetime.fromtimestamp(now if now is not None else time.time())
+        base = stamp.strftime(_NAME_TIME)
+        name = f"app-{base}.db"
+        suffix = 1
+        while self._name_taken(name):
+            name = f"app-{base}-{suffix}.db"
+            suffix += 1
+        return name
+
+    def _name_taken(self, name: str) -> bool:
+        candidate = self._root / name
+        return candidate.exists() or candidate.with_name(name + _STAGING_SUFFIX).exists()
+
+    def _discard_staging(self, staging: Path) -> None:
+        """收掉临时库和它在校验时可能被带出来的 WAL 侧车（`.part-wal` / `.part-shm`）。
+
+        只删本方法刚写的那三个名字，不遍历目录、不猜别的文件。
+        发布成功时 `.part` 已经被改名，这里就是空操作。
+        """
+        for path in (
+            staging,
+            staging.with_name(f"{staging.name}-wal"),
+            staging.with_name(f"{staging.name}-shm"),
+        ):
+            try:
+                path.unlink(missing_ok=True)
+            except OSError:  # pragma: no cover - 被杀毒软件占住
+                logger.warning("备份临时文件删不掉：%s", path.name)
 
     def _inspect(self, path: Path) -> VerificationReport:
         """对一份库文件跑 `integrity_check` 并统计行数。"""
@@ -277,12 +338,30 @@ class BackupStore:
         return VerificationReport(not problems, integrity, version, counts, tuple(problems))
 
     def _write_manifest(self, backup_path: Path, report: VerificationReport | None) -> None:
+        """把校验结论落到同名 `.json`，**整体写完才换名**。
+
+        清单不是"备份的附属记录"，它就是 `verified` 这个对外承诺本身，
+        所以两处的顺序都要守住：
+
+        1. `create()` 在**发布库之前**调它 —— 于是 `list()` 永远看不见
+           "有库没清单"的半成品（D-01 修的正是这一刻）；
+        2. 它自己走临时文件 + `os.replace` —— `verify()` 会重写一份**已经对外可见**
+           的清单，直接 `write_text` 先截断再写，并发列表读到半截 JSON 时
+           `_read_manifest` 按"读不出来"处理，那份备份就又变成"未验证"了。
+
+        换名失败的残留是 `.json.part`：`list()` 只遍历规范 `.db` 名字，看不见它，
+        所以它既不会被当成备份，也不会被清理误认。
+        """
         if report is None:
             return
         payload = {"verified_at": datetime.now().isoformat(timespec="seconds"), **report.to_dict()}
-        self._manifest_path(backup_path).write_text(
-            json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8"
-        )
+        manifest = self._manifest_path(backup_path)
+        staging = manifest.with_name(manifest.name + _STAGING_SUFFIX)
+        staging.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+        try:
+            os.replace(staging, manifest)
+        finally:
+            staging.unlink(missing_ok=True)
 
     def _describe(
         self, name: str, path: Path, report: VerificationReport | None

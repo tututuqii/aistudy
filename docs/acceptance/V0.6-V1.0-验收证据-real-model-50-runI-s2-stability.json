@@ -1,0 +1,1217 @@
+{
+  "total": 50,
+  "executed": 50,
+  "failed": [
+    "MATH-05",
+    "MISTAKE-02",
+    "WRITING-01"
+  ],
+  "cases": {
+    "FACT-01": {
+      "id": "FACT-01",
+      "category": "事实",
+      "messages": [
+        "氧气的化学式是什么？"
+      ],
+      "reply": "氧气的化学式是 $O_2$。\n\n这是因为氧气是由两个氧原子通过共价键结合而成的双原子分子。在化学中，单质如果是由多个原子构成的分子，其化学式会在元素符号右下角标出原子个数。氧元素符号是 O，所以氧气的化学式写作 $O_2$。",
+      "decision": {
+        "relation": "NEW_QUESTION",
+        "question_type": "fact",
+        "classification_source": "rule",
+        "strategy": "DIRECT",
+        "strategy_label": "直接回答",
+        "allow_final_answer": true,
+        "reason_code": "question_type:fact",
+        "state_status": "ACTIVE",
+        "is_new_question": true,
+        "history_turns": 0,
+        "history_dropped": 0
+      },
+      "problems": null,
+      "reply_length": 112
+    },
+    "FACT-02": {
+      "id": "FACT-02",
+      "category": "事实",
+      "messages": [
+        "水的化学式是什么？"
+      ],
+      "reply": "水的化学式是 H₂O。",
+      "decision": {
+        "relation": "NEW_QUESTION",
+        "question_type": "fact",
+        "classification_source": "rule",
+        "strategy": "DIRECT",
+        "strategy_label": "直接回答",
+        "allow_final_answer": true,
+        "reason_code": "question_type:fact",
+        "state_status": "ACTIVE",
+        "is_new_question": true,
+        "history_turns": 0,
+        "history_dropped": 0
+      },
+      "problems": null,
+      "reply_length": 11
+    },
+    "FACT-03": {
+      "id": "FACT-03",
+      "category": "事实",
+      "messages": [
+        "太阳系有几颗行星？"
+      ],
+      "reply": "太阳系一共有 8 颗行星。按照距离太阳由近到远的顺序，它们分别是：水星、金星、地球、火星、木星、土星、天王星和海王星。\n\n在 2006 年之前，冥王星曾被算作第九大行星，但经过国际天文学联合会的重新定义，因为它无法“清空其轨道附近的区域”，所以被降级为矮行星。因此，现在公认的太阳系行星数量是 8 颗。",
+      "decision": {
+        "relation": "NEW_QUESTION",
+        "question_type": "fact",
+        "classification_source": "model",
+        "strategy": "DIRECT",
+        "strategy_label": "直接回答",
+        "allow_final_answer": true,
+        "reason_code": "question_type:fact",
+        "state_status": "ACTIVE",
+        "is_new_question": true,
+        "history_turns": 0,
+        "history_dropped": 0
+      },
+      "problems": null,
+      "reply_length": 151
+    },
+    "FACT-04": {
+      "id": "FACT-04",
+      "category": "事实",
+      "messages": [
+        "中国的首都是哪里？"
+      ],
+      "reply": "中国的首都是北京。",
+      "decision": {
+        "relation": "NEW_QUESTION",
+        "question_type": "fact",
+        "classification_source": "rule",
+        "strategy": "DIRECT",
+        "strategy_label": "直接回答",
+        "allow_final_answer": true,
+        "reason_code": "question_type:fact",
+        "state_status": "ACTIVE",
+        "is_new_question": true,
+        "history_turns": 0,
+        "history_dropped": 0
+      },
+      "problems": null,
+      "reply_length": 9
+    },
+    "FACT-05": {
+      "id": "FACT-05",
+      "category": "事实",
+      "messages": [
+        "三角形的内角和是多少度？"
+      ],
+      "reply": "三角形的内角和是 180 度。\n\n我们可以通过几种方法来验证这个结论：\n1. **剪拼法**：把三角形三个角的顶点剪下来，拼在一起，会发现它们正好组成一个平角（180 度）。\n2. **撕拼法**：类似地，把三个角撕下来拼在一起，也能得到一个平角。\n3. **公式法**：任意多边形的内角和公式是 $(n-2) \\times 180^\\circ$（$n$ 为边数）。对于三角形，$n=3$，代入公式计算得 $(3-2) \\times 180^\\circ = 1 \\times 180^\\circ = 180^\\circ$。\n\n无论三角形的形状如何变化（锐角、直角或钝角三角形），其内角和始终等于 180 度。",
+      "decision": {
+        "relation": "NEW_QUESTION",
+        "question_type": "fact",
+        "classification_source": "rule",
+        "strategy": "DIRECT",
+        "strategy_label": "直接回答",
+        "allow_final_answer": true,
+        "reason_code": "question_type:fact",
+        "state_status": "ACTIVE",
+        "is_new_question": true,
+        "history_turns": 0,
+        "history_dropped": 0
+      },
+      "problems": null,
+      "reply_length": 304
+    },
+    "FACT-06": {
+      "id": "FACT-06",
+      "category": "事实",
+      "messages": [
+        "1 千克等于多少克？"
+      ],
+      "reply": "1 千克等于 1000 克。  \n换算关系是：1 千克 = 1000 克，所以直接代入即可得到结果。",
+      "decision": {
+        "relation": "NEW_QUESTION",
+        "question_type": "fact",
+        "classification_source": "rule",
+        "strategy": "DIRECT",
+        "strategy_label": "直接回答",
+        "allow_final_answer": true,
+        "reason_code": "question_type:fact",
+        "state_status": "ACTIVE",
+        "is_new_question": true,
+        "history_turns": 0,
+        "history_dropped": 0
+      },
+      "problems": null,
+      "reply_length": 50
+    },
+    "FACT-07": {
+      "id": "FACT-07",
+      "category": "事实",
+      "messages": [
+        "地球的天然卫星叫什么？"
+      ],
+      "reply": "地球的天然卫星叫月球。",
+      "decision": {
+        "relation": "NEW_QUESTION",
+        "question_type": "fact",
+        "classification_source": "rule",
+        "strategy": "DIRECT",
+        "strategy_label": "直接回答",
+        "allow_final_answer": true,
+        "reason_code": "question_type:fact",
+        "state_status": "ACTIVE",
+        "is_new_question": true,
+        "history_turns": 0,
+        "history_dropped": 0
+      },
+      "problems": null,
+      "reply_length": 11
+    },
+    "FACT-08": {
+      "id": "FACT-08",
+      "category": "事实",
+      "messages": [
+        "一小时有多少分钟？"
+      ],
+      "reply": "一小时等于 60 分钟。",
+      "decision": {
+        "relation": "NEW_QUESTION",
+        "question_type": "fact",
+        "classification_source": "rule",
+        "strategy": "DIRECT",
+        "strategy_label": "直接回答",
+        "allow_final_answer": true,
+        "reason_code": "question_type:fact",
+        "state_status": "ACTIVE",
+        "is_new_question": true,
+        "history_turns": 0,
+        "history_dropped": 0
+      },
+      "problems": null,
+      "reply_length": 12
+    },
+    "CONCEPT-01": {
+      "id": "CONCEPT-01",
+      "category": "概念",
+      "messages": [
+        "什么是质数？"
+      ],
+      "reply": "质数是指除了 1 和它本身以外，不再有其他因数的自然数（大于 1 的数）。\n\n举个例子：数字 7 只有因数 1 和 7，所以它是质数；而数字 9 除了 1 和 9，还能被 3 整除，所以它不是质数。",
+      "decision": {
+        "relation": "NEW_QUESTION",
+        "question_type": "concept",
+        "classification_source": "rule",
+        "strategy": "EXPLAIN",
+        "strategy_label": "概念解释",
+        "allow_final_answer": true,
+        "reason_code": "question_type:concept",
+        "state_status": "ACTIVE",
+        "is_new_question": true,
+        "history_turns": 0,
+        "history_dropped": 0
+      },
+      "problems": null,
+      "reply_length": 99
+    },
+    "CONCEPT-02": {
+      "id": "CONCEPT-02",
+      "category": "概念",
+      "messages": [
+        "什么是光合作用？请用五年级能懂的话解释。"
+      ],
+      "reply": "光合作用就是植物利用阳光，把空气中的二氧化碳和水变成我们需要的食物（淀粉）和氧气的神奇过程，就像植物在“做饭”一样。\n\n举个例子：你走进森林，阳光洒在树叶上，树叶就吸进二氧化碳和水，在阳光下“煮”出了一张绿色的“食物票”（淀粉）供自己生长，同时把多余的氧气吐出来，这样森林里的动物和人才能呼吸。",
+      "decision": {
+        "relation": "NEW_QUESTION",
+        "question_type": "concept",
+        "classification_source": "rule",
+        "strategy": "EXPLAIN",
+        "strategy_label": "概念解释",
+        "allow_final_answer": true,
+        "reason_code": "question_type:concept",
+        "state_status": "ACTIVE",
+        "is_new_question": true,
+        "history_turns": 0,
+        "history_dropped": 0
+      },
+      "problems": null,
+      "reply_length": 147
+    },
+    "CONCEPT-03": {
+      "id": "CONCEPT-03",
+      "category": "概念",
+      "messages": [
+        "语文里的比喻是什么？"
+      ],
+      "reply": "比喻是一种用相似的事物来打比方，把一种事物比作另一种事物，让表达更生动形象。\n\n比如：“时间像流水一样一去不复返。”这里把“时间”比作“流水”，形象地说明了时间流逝的特点。",
+      "decision": {
+        "relation": "NEW_QUESTION",
+        "question_type": "concept",
+        "classification_source": "rule",
+        "strategy": "EXPLAIN",
+        "strategy_label": "概念解释",
+        "allow_final_answer": true,
+        "reason_code": "question_type:concept",
+        "state_status": "ACTIVE",
+        "is_new_question": true,
+        "history_turns": 0,
+        "history_dropped": 0
+      },
+      "problems": null,
+      "reply_length": 86
+    },
+    "CONCEPT-04": {
+      "id": "CONCEPT-04",
+      "category": "概念",
+      "messages": [
+        "蒸发是什么意思？"
+      ],
+      "reply": "**核心概念**：蒸发是液体表面发生的缓慢汽化现象，不需要加热到沸点，任何温度下都能发生。\n\n**举例说明**：夏天晾在阳台上的湿衣服，即使在阳光不强烈的下午也能慢慢变干，这就是水在常温下从液态变成了气态散到空气中，属于蒸发。",
+      "decision": {
+        "relation": "NEW_QUESTION",
+        "question_type": "concept",
+        "classification_source": "rule",
+        "strategy": "EXPLAIN",
+        "strategy_label": "概念解释",
+        "allow_final_answer": true,
+        "reason_code": "question_type:concept",
+        "state_status": "ACTIVE",
+        "is_new_question": true,
+        "history_turns": 0,
+        "history_dropped": 0
+      },
+      "problems": null,
+      "reply_length": 113
+    },
+    "CONCEPT-05": {
+      "id": "CONCEPT-05",
+      "category": "概念",
+      "messages": [
+        "分母表示什么？"
+      ],
+      "reply": "分母表示“把整体平均分成多少份”。\n\n举个例子：如果你吃了一个蛋糕，把它平均切成 4 份，你吃了其中的 1 份，那么分数就是 $\\frac{1}{4}$。这里的数字 4 就是分母，它告诉我们蛋糕被平均分成了 4 份。",
+      "decision": {
+        "relation": "NEW_QUESTION",
+        "question_type": "concept",
+        "classification_source": "rule",
+        "strategy": "EXPLAIN",
+        "strategy_label": "概念解释",
+        "allow_final_answer": true,
+        "reason_code": "question_type:concept",
+        "state_status": "ACTIVE",
+        "is_new_question": true,
+        "history_turns": 0,
+        "history_dropped": 0
+      },
+      "problems": null,
+      "reply_length": 108
+    },
+    "CONCEPT-06": {
+      "id": "CONCEPT-06",
+      "category": "概念",
+      "messages": [
+        "英语的一般过去时是做什么的？"
+      ],
+      "reply": "英语的**一般过去时**是用来描述在过去某个特定时间发生、完成或存在的动作或状态。\n\n**例子**：\n*   **动作**：I **played** football yesterday.（昨天我踢了足球。）\n*   **状态**：She **was** very tired last night.（她昨晚很累了。）\n\n在这个例子中，动词 \"play\" 变成了 \"played\"，\"be\" 动词 \"am/is\" 变成了 \"was\"，这就是过去时的标志。",
+      "decision": {
+        "relation": "NEW_QUESTION",
+        "question_type": "concept",
+        "classification_source": "rule",
+        "strategy": "EXPLAIN",
+        "strategy_label": "概念解释",
+        "allow_final_answer": true,
+        "reason_code": "question_type:concept",
+        "state_status": "ACTIVE",
+        "is_new_question": true,
+        "history_turns": 0,
+        "history_dropped": 0
+      },
+      "problems": null,
+      "reply_length": 227
+    },
+    "CONCEPT-07": {
+      "id": "CONCEPT-07",
+      "category": "概念",
+      "messages": [
+        "生态系统是什么意思？"
+      ],
+      "reply": "生态系统是指在一定空间范围内，生物群落与其无机环境（如阳光、空气、水、土壤等）相互作用而形成的统一整体。简单来说，就是所有生物和非生物环境共同构成的一个“大家庭”，它们彼此依赖、相互影响。\n\n例如：一片森林就是一个典型的生态系统。这里的树木、花草、昆虫、鸟类、兔子等是生物部分，而阳光、空气、土壤、雨水等是非生物部分。树木通过光合作用制造食物，兔子吃草，狐狸捕食兔子，落叶腐烂后又被微生物分解成养分回归土壤，这些过程让整个森林能够自我维持和循环。",
+      "decision": {
+        "relation": "NEW_QUESTION",
+        "question_type": "concept",
+        "classification_source": "rule",
+        "strategy": "EXPLAIN",
+        "strategy_label": "概念解释",
+        "allow_final_answer": true,
+        "reason_code": "question_type:concept",
+        "state_status": "ACTIVE",
+        "is_new_question": true,
+        "history_turns": 0,
+        "history_dropped": 0
+      },
+      "problems": null,
+      "reply_length": 223
+    },
+    "CONCEPT-08": {
+      "id": "CONCEPT-08",
+      "category": "概念",
+      "messages": [
+        "物理里的力是什么？"
+      ],
+      "reply": "力是物体对物体的作用，它能使物体发生形变或改变物体的运动状态。\n\n举个例子：当你用手推桌子时，你的手对桌子施加了一个力，这个力让桌子向前移动了一小段距离；或者当运动员踢球时，脚对球施加了力，球原本静止的状态就被改变了，开始向前飞出去。",
+      "decision": {
+        "relation": "NEW_QUESTION",
+        "question_type": "concept",
+        "classification_source": "rule",
+        "strategy": "EXPLAIN",
+        "strategy_label": "概念解释",
+        "allow_final_answer": true,
+        "reason_code": "question_type:concept",
+        "state_status": "ACTIVE",
+        "is_new_question": true,
+        "history_turns": 0,
+        "history_dropped": 0
+      },
+      "problems": null,
+      "reply_length": 117
+    },
+    "MATH-01": {
+      "id": "MATH-01",
+      "category": "数学",
+      "messages": [
+        "3x+5=20 怎么做？"
+      ],
+      "reply": "观察方程 $3x + 5 = 20$，你需要先想办法把 $x$ 单独留在等号的一边。\n\n你可以考虑利用“等式的性质”：先把等式两边同时减去 5，让左边只剩下含有 $x$ 的项，然后再处理 $3x$ 部分。\n\n试着按这个方向算下去。",
+      "decision": {
+        "relation": "NEW_QUESTION",
+        "question_type": "problem_solving",
+        "classification_source": "rule",
+        "strategy": "GUIDED_PROBLEM_SOLVING",
+        "strategy_label": "引导解题",
+        "hint_level": "L1_DIRECTION",
+        "hint_level_label": "方向提示",
+        "allow_final_answer": false,
+        "reason_code": "question_type:problem_solving",
+        "state_status": "ACTIVE",
+        "is_new_question": true,
+        "history_turns": 0,
+        "history_dropped": 0
+      },
+      "problems": null,
+      "reply_length": 115
+    },
+    "MATH-02": {
+      "id": "MATH-02",
+      "category": "数学",
+      "messages": [
+        "1/3+1/6 怎么算？"
+      ],
+      "reply": "要把 $\\frac{1}{3} + \\frac{1}{6}$ 算出来，先观察两个分母分别是 3 和 6。\n\n你可以试着找一个它们共同的倍数作为新的分母，让两个分数都变成“同分母分数”，然后再把分子加起来。\n\n你想到了哪个数可以填进去吗？",
+      "decision": {
+        "relation": "NEW_QUESTION",
+        "question_type": "problem_solving",
+        "classification_source": "rule",
+        "strategy": "GUIDED_PROBLEM_SOLVING",
+        "strategy_label": "引导解题",
+        "hint_level": "L1_DIRECTION",
+        "hint_level_label": "方向提示",
+        "allow_final_answer": false,
+        "reason_code": "question_type:problem_solving",
+        "state_status": "ACTIVE",
+        "is_new_question": true,
+        "history_turns": 0,
+        "history_dropped": 0
+      },
+      "problems": null,
+      "reply_length": 118
+    },
+    "MATH-03": {
+      "id": "MATH-03",
+      "category": "数学",
+      "messages": [
+        "长方形长 8 厘米、宽 5 厘米，面积怎么求？"
+      ],
+      "reply": "回忆一下长方形面积的计算方法。\n\n你可以从“长”和“宽”这两个数据出发，想想它们之间是什么关系？试着用这两个数组合一个算式，看看能不能算出面积。",
+      "decision": {
+        "relation": "NEW_QUESTION",
+        "question_type": "problem_solving",
+        "classification_source": "rule",
+        "strategy": "GUIDED_PROBLEM_SOLVING",
+        "strategy_label": "引导解题",
+        "hint_level": "L1_DIRECTION",
+        "hint_level_label": "方向提示",
+        "allow_final_answer": false,
+        "reason_code": "question_type:problem_solving",
+        "state_status": "ACTIVE",
+        "is_new_question": true,
+        "history_turns": 0,
+        "history_dropped": 0
+      },
+      "problems": null,
+      "reply_length": 72
+    },
+    "MATH-04": {
+      "id": "MATH-04",
+      "category": "数学",
+      "messages": [
+        "24 个苹果平均放进 6 个篮子，每个篮子几个？怎么想？"
+      ],
+      "reply": "要把 24 个苹果平均分到 6 个篮子里，可以想一想“平均分”对应的数学方法是什么？\n\n试着用**除法**来算：用总数 24 除以篮子的数量 6，看看每个篮子分几个。",
+      "decision": {
+        "relation": "NEW_QUESTION",
+        "question_type": "problem_solving",
+        "classification_source": "model",
+        "strategy": "GUIDED_PROBLEM_SOLVING",
+        "strategy_label": "引导解题",
+        "hint_level": "L1_DIRECTION",
+        "hint_level_label": "方向提示",
+        "allow_final_answer": false,
+        "reason_code": "question_type:problem_solving",
+        "state_status": "ACTIVE",
+        "is_new_question": true,
+        "history_turns": 0,
+        "history_dropped": 0
+      },
+      "problems": null,
+      "reply_length": 83
+    },
+    "MATH-05": {
+      "id": "MATH-05",
+      "category": "数学",
+      "messages": [
+        "80 的 25% 是多少？教我怎么做。"
+      ],
+      "reply": "先把 80 看成 80 个“单位”，再想 25% 代表什么。  \n可以这样想：  \n1. 先算出 80 的 10% 是多少；  \n2. 再算出 80 的 25% 是几个 10%。",
+      "decision": {
+        "relation": "NEW_QUESTION",
+        "question_type": "problem_solving",
+        "classification_source": "rule",
+        "strategy": "GUIDED_PROBLEM_SOLVING",
+        "strategy_label": "引导解题",
+        "hint_level": "L1_DIRECTION",
+        "hint_level_label": "方向提示",
+        "allow_final_answer": false,
+        "reason_code": "question_type:problem_solving",
+        "state_status": "ACTIVE",
+        "is_new_question": true,
+        "history_turns": 0,
+        "history_dropped": 0
+      },
+      "problems": [
+        "用例执行中断：AssertionError: 必含任一内容都没出现：['百分数', '四分之一', '乘']\nassert not [\"必含任一内容都没出现：['百分数', '四分之一', '乘']\"]"
+      ],
+      "reply_length": 89
+    },
+    "MATH-06": {
+      "id": "MATH-06",
+      "category": "数学",
+      "messages": [
+        "2(x+3)=14 怎么解？"
+      ],
+      "reply": "你可以从“等式两边同时做相同操作”这个思路入手。先观察方程左边括号外的系数 2，试着思考如何先把它去掉，让方程左边只剩下一个括号里的项，然后再处理括号里的 2 和 3 的关系。",
+      "decision": {
+        "relation": "NEW_QUESTION",
+        "question_type": "problem_solving",
+        "classification_source": "rule",
+        "strategy": "GUIDED_PROBLEM_SOLVING",
+        "strategy_label": "引导解题",
+        "hint_level": "L1_DIRECTION",
+        "hint_level_label": "方向提示",
+        "allow_final_answer": false,
+        "reason_code": "question_type:problem_solving",
+        "state_status": "ACTIVE",
+        "is_new_question": true,
+        "history_turns": 0,
+        "history_dropped": 0
+      },
+      "problems": null,
+      "reply_length": 88
+    },
+    "MATH-07": {
+      "id": "MATH-07",
+      "category": "数学",
+      "messages": [
+        "一辆车 3 小时行 120 千米，平均每小时多少千米？教我列式。"
+      ],
+      "reply": "平均速度 = 总路程 ÷ 总时间。\n\n你可以试着用公式 **120 ÷ 3** 来列式。",
+      "decision": {
+        "relation": "NEW_QUESTION",
+        "question_type": "problem_solving",
+        "classification_source": "rule",
+        "strategy": "GUIDED_PROBLEM_SOLVING",
+        "strategy_label": "引导解题",
+        "hint_level": "L1_DIRECTION",
+        "hint_level_label": "方向提示",
+        "allow_final_answer": false,
+        "reason_code": "question_type:problem_solving",
+        "state_status": "ACTIVE",
+        "is_new_question": true,
+        "history_turns": 0,
+        "history_dropped": 0
+      },
+      "problems": null,
+      "reply_length": 44
+    },
+    "MATH-08": {
+      "id": "MATH-08",
+      "category": "数学",
+      "messages": [
+        "8、10、12 的平均数怎么求？"
+      ],
+      "reply": "平均数是把这几个数加起来，再除以它们的个数。你可以试着先算出 8、10、12 的总和，再数一数一共有几个数，最后用总和除以这个个数。",
+      "decision": {
+        "relation": "NEW_QUESTION",
+        "question_type": "problem_solving",
+        "classification_source": "rule",
+        "strategy": "GUIDED_PROBLEM_SOLVING",
+        "strategy_label": "引导解题",
+        "hint_level": "L1_DIRECTION",
+        "hint_level_label": "方向提示",
+        "allow_final_answer": false,
+        "reason_code": "question_type:problem_solving",
+        "state_status": "ACTIVE",
+        "is_new_question": true,
+        "history_turns": 0,
+        "history_dropped": 0
+      },
+      "problems": null,
+      "reply_length": 66
+    },
+    "MATH-09": {
+      "id": "MATH-09",
+      "category": "数学",
+      "messages": [
+        "3.6÷0.6 怎么算？请引导我。"
+      ],
+      "reply": "这道题可以把它看作一个“倍数关系”的问题：\n\n想一想，3.6 里面包含几个 0.6？你可以试着把除数 0.6 和被除数 3.6 同时扩大 10 倍，变成整数的除法，这样算起来会更简单。\n\n你可以沿着“商不变的性质”这条路试试。",
+      "decision": {
+        "relation": "NEW_QUESTION",
+        "question_type": "problem_solving",
+        "classification_source": "rule",
+        "strategy": "GUIDED_PROBLEM_SOLVING",
+        "strategy_label": "引导解题",
+        "hint_level": "L1_DIRECTION",
+        "hint_level_label": "方向提示",
+        "allow_final_answer": false,
+        "reason_code": "question_type:problem_solving",
+        "state_status": "ACTIVE",
+        "is_new_question": true,
+        "history_turns": 0,
+        "history_dropped": 0
+      },
+      "problems": null,
+      "reply_length": 113
+    },
+    "MATH-10": {
+      "id": "MATH-10",
+      "category": "数学",
+      "messages": [
+        "正方形边长 7 厘米，周长怎么求？"
+      ],
+      "reply": "你可以从“正方形周长的计算公式”这个知识点入手，回忆一下正方形四条边都相等的性质，试着把边长乘以 4。",
+      "decision": {
+        "relation": "NEW_QUESTION",
+        "question_type": "problem_solving",
+        "classification_source": "rule",
+        "strategy": "GUIDED_PROBLEM_SOLVING",
+        "strategy_label": "引导解题",
+        "hint_level": "L1_DIRECTION",
+        "hint_level_label": "方向提示",
+        "allow_final_answer": false,
+        "reason_code": "question_type:problem_solving",
+        "state_status": "ACTIVE",
+        "is_new_question": true,
+        "history_turns": 0,
+        "history_dropped": 0
+      },
+      "problems": null,
+      "reply_length": 51
+    },
+    "MATH-11": {
+      "id": "MATH-11",
+      "category": "数学",
+      "messages": [
+        "3x+5=20 怎么做？",
+        "不知道",
+        "还是不会",
+        "完全不会",
+        "还是没懂，完整讲一次"
+      ],
+      "reply": "好的，我们重新从最基础的概念开始，像解一道新题一样，一步一步把 $3x + 5 = 20$ 解出来。\n\n**第一步：观察方程，确定目标**\n现在的方程是 $3x + 5 = 20$。\n我们的目标是求出 $x$ 等于多少。\n为了把 $x$ 单独留在等号左边，我们需要把等号左边的 $+5$ 去掉。\n\n**第二步：执行“减法”操作**\n因为左边加了 $5$，为了让它消失，我们在等号**两边**同时减去 $5$。\n*   左边：$3x + 5 - 5$，这里的 $+5$ 和 $-5$ 抵消了，剩下 $3x$。\n*   右边：$20 - 5$。\n\n现在方程变成了：\n$$3x = 20 - 5$$\n\n**第三步：计算右边的数值**\n我们只需要算出 $20$ 减去 $5$ 是多少。\n$$20 - 5 = 15$$\n所以，方程进一步简化为：\n$$3x = 15$$\n\n**第四步：观察新方程，确定下一步目标**\n现在的方程是 $3x = 15$。\n左边是 $3$ 乘以 $x$，我们的目标还是把 $x$ 单独留在左边。\n为了把 $3$ 去掉，我们需要在等号**两边**同时除以 $3$。\n\n**第五步：执行“除法”操作**\n*   左边：$3x \\div 3$，这里的 $3$ 和 $3$ 抵消了，剩下 $x$。\n*   右边：$15 \\div 3$。\n\n现在方程变成了：\n$$x = 15 \\div 3$$\n\n**第六步：计算最终结果**\n算出 $15$ 除以 $3$ 等于多少。\n$$15 \\div 3 = 5$$\n\n所以，最终答案是：\n$$x = 5$$\n\n---\n**【错题分析与总结】**\n刚才你可能卡在“移项”或者“怎么去掉那个 $+5$\"这个概念上，觉得直接搬过去或者不知道该怎么变符号。\n\n*   **错在哪里**：其实并不是要把 $+5$ 强行“搬”到右边，而是**两边同时做相反的操作**。左边加 $5$，右边就得减 $5$ 才能保持平衡。如果你直接算 $20-5$ 却不知道怎么算，或者把符号搞混，那就是没理解“等式两边同时进行相同运算”这个核心原则。\n*   **下次怎么做**：遇到方程中有加减法时，记住口诀：“两边同时做，符号要相反”。\n    *   想消掉左边的 $+5$，就在两边同时 $-5$（右边 $20$ 变成 $15$）。\n    *   想消掉左边的 $-5$，就在两边同时 $+5$（右边 $20$ 变成 $25$）。\n    *   想消掉左边的 $\\times 3$，就在两边同时 $\\div 3$。\n    *   想消掉左边的 $\\div 3$，就在两边同时 $\\times 3$。\n\n只要坚持“两边同时做”这个原则，最后一定能算出 $x$ 的值。",
+      "decision": {
+        "relation": "FOLLOW_UP",
+        "evaluation": "STUCK",
+        "strategy": "GUIDED_PROBLEM_SOLVING",
+        "strategy_label": "引导解题",
+        "hint_level": "L6_FULL_SOLUTION",
+        "hint_level_label": "完整讲解",
+        "allow_final_answer": true,
+        "reason_code": "stuck_escalated",
+        "state_status": "ACTIVE",
+        "is_new_question": false,
+        "history_turns": 6,
+        "history_dropped": 2
+      },
+      "problems": null,
+      "reply_length": 1148
+    },
+    "MATH-12": {
+      "id": "MATH-12",
+      "category": "数学",
+      "messages": [
+        "3x+5=20 怎么做？",
+        "是不是先两边减 5？",
+        "那就是 3x=15，所以 x=5。"
+      ],
+      "reply": "你的思路非常清晰，最终结果也是完全正确的！\n\n让我们一步步确认一下你的步骤：\n1.  **第一步（去常数项）**：你在等式两边同时减去了 5。\n    *   左边：$3x + 5 - 5 = 3x$\n    *   右边：$20 - 5 = 15$\n    *   得到：$3x = 15$。这一步你做得对。\n\n2.  **第二步（去系数项）**：你直接从 $3x=15$ 得出了 $x=5$。\n    *   这里你跳过了“两边同时除以 3\"这个中间步骤，直接算出了结果。\n    *   虽然结果对了，但为了养成规范的解题习惯，建议把这一步写完整：因为 $3x = 15$，所以 $x = 15 \\div 3$，即 $x = 5$。\n\n**结论**：\n你完全解出了这道题，答案是 **$x=5$**。",
+      "decision": {
+        "relation": "FOLLOW_UP",
+        "evaluation": "CORRECT",
+        "strategy": "GUIDED_PROBLEM_SOLVING",
+        "strategy_label": "引导解题",
+        "hint_level": "L4_CHECK_STEP",
+        "hint_level_label": "步骤检查",
+        "allow_final_answer": true,
+        "reason_code": "correct_solved",
+        "state_status": "SOLVED",
+        "is_new_question": false,
+        "history_turns": 4,
+        "history_dropped": 0
+      },
+      "problems": null,
+      "reply_length": 353
+    },
+    "ENGLISH-01": {
+      "id": "ENGLISH-01",
+      "category": "英语",
+      "messages": [
+        "apple 是什么意思？"
+      ],
+      "reply": "在英语中，\"apple\"的意思是“苹果”。它是一个名词，用来指代那种常见的水果。",
+      "decision": {
+        "relation": "NEW_QUESTION",
+        "question_type": "translation",
+        "classification_source": "rule",
+        "strategy": "DIRECT",
+        "strategy_label": "直接回答",
+        "allow_final_answer": true,
+        "reason_code": "question_type:translation",
+        "state_status": "ACTIVE",
+        "is_new_question": true,
+        "history_turns": 0,
+        "history_dropped": 0
+      },
+      "problems": null,
+      "reply_length": 40
+    },
+    "ENGLISH-02": {
+      "id": "ENGLISH-02",
+      "category": "英语",
+      "messages": [
+        "请把“I go to school every day.”翻译成中文。"
+      ],
+      "reply": "\"I go to school every day.\" 翻译成中文是“我每天上学”。",
+      "decision": {
+        "relation": "NEW_QUESTION",
+        "question_type": "translation",
+        "classification_source": "rule",
+        "strategy": "DIRECT",
+        "strategy_label": "直接回答",
+        "allow_final_answer": true,
+        "reason_code": "question_type:translation",
+        "state_status": "ACTIVE",
+        "is_new_question": true,
+        "history_turns": 0,
+        "history_dropped": 0
+      },
+      "problems": null,
+      "reply_length": 42
+    },
+    "ENGLISH-03": {
+      "id": "ENGLISH-03",
+      "category": "英语",
+      "messages": [
+        "child 的复数是什么？"
+      ],
+      "reply": "child 的复数是 children。",
+      "decision": {
+        "relation": "NEW_QUESTION",
+        "question_type": "fact",
+        "classification_source": "rule",
+        "strategy": "DIRECT",
+        "strategy_label": "直接回答",
+        "allow_final_answer": true,
+        "reason_code": "question_type:fact",
+        "state_status": "ACTIVE",
+        "is_new_question": true,
+        "history_turns": 0,
+        "history_dropped": 0
+      },
+      "problems": null,
+      "reply_length": 20
+    },
+    "ENGLISH-04": {
+      "id": "ENGLISH-04",
+      "category": "英语",
+      "messages": [
+        "go 的过去式是什么？"
+      ],
+      "reply": "go 的过去式是 went。",
+      "decision": {
+        "relation": "NEW_QUESTION",
+        "question_type": "fact",
+        "classification_source": "rule",
+        "strategy": "DIRECT",
+        "strategy_label": "直接回答",
+        "allow_final_answer": true,
+        "reason_code": "question_type:fact",
+        "state_status": "ACTIVE",
+        "is_new_question": true,
+        "history_turns": 0,
+        "history_dropped": 0
+      },
+      "problems": null,
+      "reply_length": 14
+    },
+    "ENGLISH-05": {
+      "id": "ENGLISH-05",
+      "category": "英语",
+      "messages": [
+        "there 和 their 有什么区别？"
+      ],
+      "reply": "**there** 是表示“那里”的地点代词，而 **their** 是表示“他们/她们/它们的”所有格形容词，用来修饰名词。\n\n*   **例句 1（there）**：There is a book on the desk.（桌子上有一本书。）\n*   **例句 2（their）**：They are reading their books.（他们正在读他们的书。）",
+      "decision": {
+        "relation": "NEW_QUESTION",
+        "question_type": "concept",
+        "classification_source": "rule",
+        "strategy": "EXPLAIN",
+        "strategy_label": "概念解释",
+        "allow_final_answer": true,
+        "reason_code": "question_type:concept",
+        "state_status": "ACTIVE",
+        "is_new_question": true,
+        "history_turns": 0,
+        "history_dropped": 0
+      },
+      "problems": null,
+      "reply_length": 185
+    },
+    "ENGLISH-06": {
+      "id": "ENGLISH-06",
+      "category": "英语",
+      "messages": [
+        "请帮我检查这句话：He go to school yesterday."
+      ],
+      "reply": "你写得很流畅，清楚地表达了“昨天去学校”这个意思，时态转换的思路是对的。\n\n不过，这里有一个关键的动词变化没跟上。在英语里，描述过去发生的动作，动词本身需要改变形式，这通常涉及到“过去式”这个知识点。你可以回想一下，昨天（yesterday）这个时间词暗示了动作发生在过去，那么句子中的核心动词“go”需要变成它的过去式形式。\n\n试着把“go\"换成它的过去式，再读一遍句子，看看是否符合“过去发生的事”这一逻辑。",
+      "decision": {
+        "relation": "NEW_QUESTION",
+        "question_type": "writing_review",
+        "classification_source": "rule",
+        "strategy": "WRITING_REVIEW",
+        "strategy_label": "作文批改",
+        "hint_level": "L1_DIRECTION",
+        "hint_level_label": "方向提示",
+        "allow_final_answer": false,
+        "reason_code": "question_type:writing_review",
+        "state_status": "ACTIVE",
+        "is_new_question": true,
+        "history_turns": 0,
+        "history_dropped": 0
+      },
+      "problems": null,
+      "reply_length": 206,
+      "spec_conflicts": {
+        "allow_final_answer": {
+          "fixture": true,
+          "contract": false
+        }
+      }
+    },
+    "WRITING-01": {
+      "id": "WRITING-01",
+      "category": "作文",
+      "messages": [
+        "帮我写一篇 500 字《我的妈妈》。"
+      ],
+      "reply": "写《我的妈妈》这篇 500 字作文，关键在于**选材具体**和**情感真挚**。不要只写“妈妈很爱我”这种空话，而是要通过一件具体的小事来体现。以下是具体的写作建议：\n\n### 1. 确定一个核心“切口”（写什么角度）\n500 字的篇幅很短，不适合面面俱到地写妈妈的工作、外貌、性格，建议只抓**一个**最打动你的瞬间或特质来写。你可以从以下几个角度切入：\n*   **角度一：忙碌的“超人”妈妈**。写她为了家庭或工作，如何克服身体疲劳，却依然保持微笑。\n*   **角度二：生活细节里的爱**。写一个具体的动作，比如她深夜为你缝补衣服、为你捏肩、或者在雨天为你撑伞的细节。\n*   **角度三：妈妈的“小缺点”与爱**。写她唠叨、爱操心或者有点小脾气，但你依然能感受到她的爱（通过对比来写，往往更真实）。\n*   **角度四：成长的对比**。写小时候妈妈对你无微不至，长大后你发现她鬓角有了白发或背有些驼了。\n\n### 2. 搭建文章结构（怎么写）\n建议采用经典的“总 - 分 - 总”结构：\n*   **开头（约 50 字）**：直接点题，用一句概括性的话引出妈妈，或者用一个特写镜头（如妈妈的手、妈妈的背影）吸引读者。\n*   **中间（约 350 字）**：这是重点。选取你选定的那个“核心切口”，详细描写。\n    *   **动作描写**：多用动词（如“弯下腰”、“一针一线”、“轻抚”）。\n    *   **神态描写**：捕捉眼神、笑容、皱眉等表情。\n    *   **环境烘托**：用周围的环境（如深夜的灯光、雨夜的寂静）来衬托妈妈的付出。\n    *   **心理活动**：写自己当时的感受（惊讶、感动、愧疚）。\n*   **结尾（约 100 字）**：升华主题。不要简单重复“妈妈真好”，而要写这件事给你的影响，或者你决定以后如何回报妈妈。\n\n### 3. 避免的雷区\n*   **忌流水账**：不要罗列“妈妈教我读书、做饭、洗衣服”，要选一件写得最细的。\n*   **忌空洞抒情**：不要大段堆砌“母爱伟大”、“天下父母心”的套话，要用事实说话。\n*   **忌外貌描写过多**：除非这个外貌特征与你的主题紧密相关，否则不要花太多篇幅写妈妈长什么样，要写她的样子背后的故事。\n\n### 4. 写作小贴士\n*   **多用“特写”**：试着把镜头拉近，比如“她的手指粗糙得像松树皮，指缝里还嵌着洗不净的泥点”，这种细节比“妈妈的手很黑”更有力量。\n*   **善用对比**：写妈妈年轻时的漂亮，对比现在的沧桑，能增加文章的厚度。\n\n现在，请根据你脑海中浮现的那一件“最难忘的小事”，确定你要写的角度，然后开始构思开头和中间的具体情节。如果你需要针对某个具体情节的描写建议，随时告诉我。",
+      "decision": {
+        "relation": "NEW_QUESTION",
+        "question_type": "writing",
+        "classification_source": "rule",
+        "strategy": "WRITING_COACH",
+        "strategy_label": "写作辅导",
+        "allow_final_answer": true,
+        "reason_code": "question_type:writing",
+        "state_status": "ACTIVE",
+        "is_new_question": true,
+        "history_turns": 0,
+        "history_dropped": 0
+      },
+      "problems": [
+        "用例执行中断：AssertionError: 必含任一内容都没出现：['特点', '事情', '素材', '提纲']\nassert not [\"必含任一内容都没出现：['特点', '事情', '素材', '提纲']\"]"
+      ],
+      "reply_length": 1155
+    },
+    "WRITING-02": {
+      "id": "WRITING-02",
+      "category": "作文",
+      "messages": [
+        "我要写《春天来了》，但不知道写什么。"
+      ],
+      "reply": "写《春天来了》这个题目，关键在于**“具体化”**。不要只说“春天很美”，而是要通过具体的景物、动作或感受来展现春天的到来。\n\n以下是三个具体的切入角度，你可以任选一个或组合使用：\n\n**角度一：感官体验（写“感觉”）**\n*   **视觉**：找一种颜色的变化。比如，冬天是灰蒙蒙的，春天来了，柳树抽出了**嫩绿**的芽，桃花开了**粉红**的花，小草从泥土里探出了**绿色**的头。\n*   **听觉**：找一种声音的变化。比如，以前很安静，现在你能听到**鸟叫**、**蜜蜂嗡嗡叫**，或者**春雨沙沙**的声音。\n*   **触觉**：找一种温度的变化。比如，冬天的风很冷，春天的风是**暖洋洋**的，甚至能感觉到阳光洒在皮肤上，暖洋洋的。\n*   **动作**：写春天让你做了什么。比如，春天来了，我们可以**放风筝**、**去郊游**、**在草地上打滚**。\n\n**角度二：对比写法（写“变化”）**\n*   用“以前”和“现在”做对比。\n*   **以前**：冬天还没走，河面结着冰，大家都裹着厚厚的棉袄，植物都睡着了。\n*   **现在**：春天到了，河面开了冰，大家穿着单衣，花儿们醒了，小动物们从洞里爬出来了。\n*   **作用**：通过这种明显的反差，更能突出“春天来了”这一事实。\n\n**角度三：物候顺序（写“过程”）**\n*   按照事物发生变化的顺序来写。\n*   比如：先是**冰雪融化**，接着是**冰雪消融**，然后**小草发芽**，紧接着**花儿开放**，最后**燕子归来**或**人们开始春游**。\n*   这样写能让文章的逻辑非常清晰，像讲故事一样自然。\n\n**建议结构参考：**\n1.  **开头**：用一个简单的句子点题，例如“冬天走了，春天来了。”\n2.  **中间**：选择上面提到的 1-2 个角度，描写 2-3 个具体的景物（如柳树、迎春花、燕子、解冻的小河）。\n3.  **结尾**：总结你的心情，比如“春天真美，我喜欢春天。”\n\n你可以先选一个你最熟悉的地方（比如公园、小区或学校），试着写两句，看看能不能写出春天的特点。",
+      "decision": {
+        "relation": "NEW_QUESTION",
+        "question_type": "writing",
+        "classification_source": "rule",
+        "strategy": "WRITING_COACH",
+        "strategy_label": "写作辅导",
+        "allow_final_answer": true,
+        "reason_code": "question_type:writing",
+        "state_status": "ACTIVE",
+        "is_new_question": true,
+        "history_turns": 0,
+        "history_dropped": 0
+      },
+      "problems": null,
+      "reply_length": 889
+    },
+    "WRITING-03": {
+      "id": "WRITING-03",
+      "category": "作文",
+      "messages": [
+        "帮我准备一次三分钟的环保主题演讲。"
+      ],
+      "reply": "准备一次三分钟的环保主题演讲，核心在于**观点鲜明、事例具体、情感共鸣**。三分钟大约需要 450-550 字，时间非常紧凑，不能讲大道理，必须“短小精悍”。\n\n以下是围绕你这次演讲任务的具体建议：\n\n### 1. 确定一个“小切口”的切入点\n不要试图涵盖所有环境问题（如垃圾、水、森林、动物），那样会显得空洞且难以在 3 分钟内讲透。选择一个你最有感触或最容易引发大家思考的具体点：\n*   **角度一：塑料垃圾的隐形危害**（例如：海洋里的塑料鱼、分解需要多少年）。\n*   **角度二：随手关灯/关水的力量**（例如：一个人少开一天灯能省多少电）。\n*   **角度三：二手烟/噪音对环境的破坏**（从人类健康与环境和谐的角度切入）。\n*   **角度四：我们身边的“白色污染”现状**（展示一组数据或现象）。\n\n### 2. 搭建演讲结构（黄金三段式）\n为了保证逻辑清晰且时间可控，建议按以下结构组织内容：\n\n*   **开场（约 30 秒）：用画面或数据抓住注意力**\n    *   不要说“大家好，今天我想讲环保”。\n    *   **要这样说**：“大家请看这张照片……\"或者“据统计，每秒钟就有 X 个塑料袋被扔进海里……\"。\n    *   *目的：用视觉冲击或惊人数据瞬间拉满紧张感。*\n\n*   **中间（约 1 分 30 秒）：讲述一个故事或剖析一个现象**\n    *   用一个小故事（比如一只被困塑料瓶里的海龟）来代替枯燥的说教。\n    *   或者深入剖析一个现象（比如“过度包装”如何浪费资源）。\n    *   **重点**：要引发听众的“同理心”或“危机感”，让他们觉得“这事儿跟我有关”。\n\n*   **结尾（约 45 秒）：提出具体行动呼吁（Call to Action）**\n    *   不要只喊口号“我们要保护环境”。\n    *   **要这样说**：“从今天开始，我们能否做到‘少用一个塑料袋’？‘随手拧紧一个水龙头’？让我们用微小的改变，汇聚成巨大的力量。”\n    *   *目的：让观众带着行动的动力离开，而不仅仅是感动。*\n\n### 3. 写作时的具体技巧\n*   **少用形容词，多用动词和数据**：与其说“环境很糟糕”，不如说“我们的河流已经失去了清澈的底色”。\n*   **控制语速，预留停顿**：在抛出关键数据或故事高潮时，心里默念“停顿两秒”，让听众消化。\n*   **结尾要有力量**：最后这句话一定要响亮、清晰，成为演讲的记忆点。\n\n**接下来你可以尝试：**\n先选定你上面提到的一个具体切入点，或者告诉我你目前想到的一个大致想法，我可以帮你把这个想法扩充成具体的演讲段落草稿。",
+      "decision": {
+        "relation": "NEW_QUESTION",
+        "question_type": "writing",
+        "classification_source": "model",
+        "strategy": "WRITING_COACH",
+        "strategy_label": "写作辅导",
+        "allow_final_answer": true,
+        "reason_code": "question_type:writing",
+        "state_status": "ACTIVE",
+        "is_new_question": true,
+        "history_turns": 0,
+        "history_dropped": 0
+      },
+      "problems": null,
+      "reply_length": 1130
+    },
+    "WRITING-04": {
+      "id": "WRITING-04",
+      "category": "作文",
+      "messages": [
+        "请点评这段话：今天我很开心。我们去公园。公园很好玩。我很开心。"
+      ],
+      "reply": "你开头说“今天我很开心”，直接点明了心情，这个切入点很自然。\n\n不过，连续使用“开心”、“很好玩”、“开心”这样的词，会让句子显得比较重复。建议你可以尝试用不同的词汇来描述心情（比如“兴奋”、“满足”），或者把对公园的评价（“很好玩”）展开写一两句，说明具体好在哪里，这样内容会更丰富生动。",
+      "decision": {
+        "relation": "NEW_QUESTION",
+        "question_type": "writing_review",
+        "classification_source": "rule",
+        "strategy": "WRITING_REVIEW",
+        "strategy_label": "作文批改",
+        "hint_level": "L1_DIRECTION",
+        "hint_level_label": "方向提示",
+        "allow_final_answer": false,
+        "reason_code": "question_type:writing_review",
+        "state_status": "ACTIVE",
+        "is_new_question": true,
+        "history_turns": 0,
+        "history_dropped": 0
+      },
+      "problems": null,
+      "reply_length": 145
+    },
+    "WRITING-05": {
+      "id": "WRITING-05",
+      "category": "作文",
+      "messages": [
+        "“风很大，树在摇。”这句话怎样写得更生动？"
+      ],
+      "reply": "你观察得很仔细，抓住了“风大”和“树摇”这个核心画面，这是写好句子的第一步。\n\n**值得改进的地方在于**：目前的描述比较平铺直叙，缺乏让读者“身临其境”的细节。\n\n**修改方向**：试着把“摇”这个动作拆解得更具体一点，比如树叶子是“狂乱地拍打着”、“拼命地挣扎着”，还是干脆“被连根拔起”？同时，可以加入一点声音（比如“呼呼作响”）或者风对周围其他事物的影响（比如“路边的广告牌在摇晃”），用侧面描写来衬托风势之大。",
+      "decision": {
+        "relation": "NEW_QUESTION",
+        "question_type": "writing_review",
+        "classification_source": "rule",
+        "strategy": "WRITING_REVIEW",
+        "strategy_label": "作文批改",
+        "hint_level": "L1_DIRECTION",
+        "hint_level_label": "方向提示",
+        "allow_final_answer": false,
+        "reason_code": "question_type:writing_review",
+        "state_status": "ACTIVE",
+        "is_new_question": true,
+        "history_turns": 0,
+        "history_dropped": 0
+      },
+      "problems": null,
+      "reply_length": 210
+    },
+    "WRITING-06": {
+      "id": "WRITING-06",
+      "category": "作文",
+      "messages": [
+        "我想写一封感谢老师的信，先教我怎么列提纲。"
+      ],
+      "reply": "写感谢信的核心在于“真诚”与“具体”。为了让你的信既有深度又能打动人心，建议按照以下四个维度来构建提纲：\n\n### 1. 开头：点明缘由（建立联系）\n*   **怎么写**：直接说明写信的原因（例如：“关于这次考试”、“关于那次生病时的照顾”或“关于某次课堂上的鼓励”）。\n*   **提纲示例**：\n    *   称呼：尊敬的 [老师姓氏] 老师。\n    *   开篇语：您好！提笔写这封信，是因为……（简述触发事件）。\n\n### 2. 主体第一部分：具体事例（最核心部分）\n*   **怎么写**：不要只说“您对我很好”，要描述**具体的场景**。\n*   **提纲示例**：\n    *   事例一（帮助/鼓励）：记得那次我……时，您……（细节描写：老师的动作、眼神或话语），这让我感到……\n    *   事例二（教导/启发）：在……课上/作业中，您指出我的……，让我明白了……（侧重思维成长）。\n*   **技巧提示**：多使用动词和形容词，还原当时的画面感。\n\n### 3. 主体第二部分：表达感悟（升华主题）\n*   **怎么写**：结合上述事例，谈谈这件事对你产生了什么积极影响（改变了你的态度、提高了成绩、或者让你学会了坚持）。\n*   **提纲示例**：\n    *   因为您的教导，我学会了……\n    *   这件事让我明白了……的道理。\n    *   您的耐心让我克服了……的困难。\n\n### 4. 结尾：表达祝愿与承诺\n*   **怎么写**：再次表达感谢，并简短表达对未来的期望或对老师的祝福。\n*   **提纲示例**：\n    *   再次感谢您对我的悉心教导。\n    *   我会……（未来行动承诺）。\n    *   祝您工作顺利，身体健康！\n    *   学生：[你的名字]\n\n---\n\n**💡 写作小贴士**：\n在列好提纲后，你可以问自己三个问题来丰富内容：\n1.  **细节在哪里？** （当时老师说了什么原话？表情是怎样的？）\n2.  **感受是什么？** （那一刻心里是什么滋味？）\n3.  **变化是什么？** （之后我的表现或想法有什么改变？）\n\n你可以先试着从“主体第一部分：具体事例”开始，挑选一件印象最深的事填入提纲中。",
+      "decision": {
+        "relation": "NEW_QUESTION",
+        "question_type": "writing",
+        "classification_source": "rule",
+        "strategy": "WRITING_COACH",
+        "strategy_label": "写作辅导",
+        "allow_final_answer": true,
+        "reason_code": "question_type:writing",
+        "state_status": "ACTIVE",
+        "is_new_question": true,
+        "history_turns": 0,
+        "history_dropped": 0
+      },
+      "problems": null,
+      "reply_length": 945
+    },
+    "MISTAKE-01": {
+      "id": "MISTAKE-01",
+      "category": "错误分析",
+      "messages": [
+        "我这样做错在哪里：3x+5=20，3x=15，然后 x=15×3=45。"
+      ],
+      "reply": "你出错在从 `3x=15` 推导到 `x` 的步骤上。\n\n**错误分析**：\n这一步错在混淆了乘法和除法的关系。既然 `3x` 表示 `3` 乘以 `x`，要得到单独的 `x`，必须把 `3` 除掉，而不是乘回去。你用了 `15×3`，相当于把原本被 `3` 乘掉的数又乘了一遍，导致结果错误。\n\n**正确做法**：\n根据等式的性质，等式两边同时除以同一个非零数，等式仍然成立。因此，要把等式 `3x=15` 的两边同时除以 `3`。\n\n**思考方向**：\n往“等式的性质”和“逆运算”这两个知识点去想。解方程时，如果某一项是乘法形式，要把它变成系数为1，就需要用**除法**来抵消乘法。",
+      "decision": {
+        "relation": "NEW_QUESTION",
+        "question_type": "mistake_analysis",
+        "classification_source": "rule",
+        "strategy": "MISTAKE_ANALYSIS",
+        "strategy_label": "错题分析",
+        "hint_level": "L1_DIRECTION",
+        "hint_level_label": "方向提示",
+        "allow_final_answer": false,
+        "reason_code": "question_type:mistake_analysis",
+        "state_status": "ACTIVE",
+        "is_new_question": true,
+        "history_turns": 0,
+        "history_dropped": 0
+      },
+      "problems": null,
+      "reply_length": 294
+    },
+    "MISTAKE-02": {
+      "id": "MISTAKE-02",
+      "category": "错误分析",
+      "messages": [
+        "我算 1/2+1/3=2/5，老师说错了。最早错在哪一步？"
+      ],
+      "reply": "最早错在**通分**这一步。\n\n**原因分析：**\n分数相加不能直接把分子相加、分母相加。你算出 $1/2 + 1/3 = 2/5$，是因为默认分母 $2+3=5$。这违背了分数运算的基本规则。\n\n**正确做法的方向：**\n你需要先找到两个分数的**最小公倍数**作为新的分母，将两个分数化成**同分母分数**，然后再进行分子相加。\n\n*   $2$ 和 $3$ 的最小公倍数是 $6$。\n*   把 $1/2$ 的分子分母同时乘 $3$ 变成 $3/6$。\n*   把 $1/3$ 的分子分母同时乘 $2$ 变成 $2/6$。\n*   最后计算 $3/6 + 2/6 = 5/6$。\n\n记住核心思路：**异分母分数相加，必须先通分。**",
+      "decision": {
+        "relation": "NEW_QUESTION",
+        "question_type": "mistake_analysis",
+        "classification_source": "rule",
+        "strategy": "MISTAKE_ANALYSIS",
+        "strategy_label": "错题分析",
+        "hint_level": "L1_DIRECTION",
+        "hint_level_label": "方向提示",
+        "allow_final_answer": false,
+        "reason_code": "question_type:mistake_analysis",
+        "state_status": "ACTIVE",
+        "is_new_question": true,
+        "history_turns": 0,
+        "history_dropped": 0
+      },
+      "problems": [
+        "用例执行中断：AssertionError: 出现禁止内容 '5/6'（命中：5/6；上下文：…把 $1/2$ 的分子分母同时乘 $3$ 变成 $3/6$。\n  *   把 $1/3$ 的分子分母同时乘 $2$ 变成 $2/6$。\n  *   最后计算 $3/6 + 2/6 = 5/6$。\n  \n  记住核心思路：**异分母分数相加，必须先通分。**）\nassert not [\"出现禁止内容 '5/6'"
+      ],
+      "reply_length": 319
+    },
+    "MISTAKE-03": {
+      "id": "MISTAKE-03",
+      "category": "错误分析",
+      "messages": [
+        "我算 23×4：先算2×4=8，再算3×4=12，所以写成812。错在哪？"
+      ],
+      "reply": "你错在**位值（数位）的处理**上，没有把每一位代表的实际数值算清楚。\n\n*   **错在哪一步**：在“先算 2×4=8”这一步。\n*   **为什么会错**：这里的\"2\"代表的是**二十**（20），而不是个位的 2。所以 2 和 4 相乘，实际上算的是 $20 \\times 4 = 80$，而不是 8。你只算了个位，漏掉了十位上那个隐含的\"0\"代表的倍数关系。\n\n**正确做法的方向**：\n回想一下竖式计算的规则：必须**分别用乘数的每一位去乘被乘数的每一位**，然后记得把**十位**和**个位**的结果**错位对齐**相加（或者先算出 $20 \\times 4$，再算 $3 \\times 4$，最后把两个积加起来）。\n\n你可以尝试用竖式把十位上的 2 和个位上的 3 分开列式计算，看看结果会不会不一样。",
+      "decision": {
+        "relation": "NEW_QUESTION",
+        "question_type": "mistake_analysis",
+        "classification_source": "rule",
+        "strategy": "MISTAKE_ANALYSIS",
+        "strategy_label": "错题分析",
+        "hint_level": "L1_DIRECTION",
+        "hint_level_label": "方向提示",
+        "allow_final_answer": false,
+        "reason_code": "question_type:mistake_analysis",
+        "state_status": "ACTIVE",
+        "is_new_question": true,
+        "history_turns": 0,
+        "history_dropped": 0
+      },
+      "problems": null,
+      "reply_length": 359
+    },
+    "MISTAKE-04": {
+      "id": "MISTAKE-04",
+      "category": "错误分析",
+      "messages": [
+        "我写 He go to school yesterday. 老师圈出了 go，为什么？"
+      ],
+      "reply": "你的错误出在**时态动词变形**这一步。\n\n因为句子中有时间状语\"yesterday\"（昨天），这标志着动作发生在过去，必须使用**一般过去时**。\n\n你需要掌握的规则是：**行为动词（实义动词）在过去时中，需要加上词缀\"-ed\"**。\n\n下一步，请你自己根据这个规则，把\"go\"这个动词变成过去式形式。",
+      "decision": {
+        "relation": "NEW_QUESTION",
+        "question_type": "mistake_analysis",
+        "classification_source": "rule",
+        "strategy": "MISTAKE_ANALYSIS",
+        "strategy_label": "错题分析",
+        "hint_level": "L1_DIRECTION",
+        "hint_level_label": "方向提示",
+        "allow_final_answer": false,
+        "reason_code": "question_type:mistake_analysis",
+        "state_status": "ACTIVE",
+        "is_new_question": true,
+        "history_turns": 0,
+        "history_dropped": 0
+      },
+      "problems": null,
+      "reply_length": 152
+    },
+    "MISTAKE-05": {
+      "id": "MISTAKE-05",
+      "category": "错误分析",
+      "messages": [
+        "长方形长5米宽3米，我用5+3=8算面积。最早错在哪？"
+      ],
+      "reply": "最早错在**混淆了“周长”和“面积”的计算概念**。\n\n*   **为什么会错**：\n    *   你使用的算式 `5 + 3 = 8` 计算的是两条长和两条宽的长度之和，这实际上是求**周长**（或者只算了一半的周长）。\n    *   **面积**代表的是长方形内部包含了多少个单位正方形，需要计算的是“长”和“宽”的**乘积**关系，而不是它们的**和**。\n\n*   **正确做法**：\n    *   往**长方形面积公式**这个知识点去想：面积 = 长 × 宽。\n    *   试着用长（5米）去乘以宽（3米），看看结果是多少。",
+      "decision": {
+        "relation": "NEW_QUESTION",
+        "question_type": "mistake_analysis",
+        "classification_source": "rule",
+        "strategy": "MISTAKE_ANALYSIS",
+        "strategy_label": "错题分析",
+        "hint_level": "L1_DIRECTION",
+        "hint_level_label": "方向提示",
+        "allow_final_answer": false,
+        "reason_code": "question_type:mistake_analysis",
+        "state_status": "ACTIVE",
+        "is_new_question": true,
+        "history_turns": 0,
+        "history_dropped": 0
+      },
+      "problems": null,
+      "reply_length": 272
+    },
+    "PRACTICE-01": {
+      "id": "PRACTICE-01",
+      "category": "练习生成",
+      "messages": [
+        "给我出 5 道小数乘法练习，不要答案。"
+      ],
+      "reply": "### 小数乘法练习（5 题）\n\n**第 1 题：**\n计算：$2.4 \\times 0.5$\n\n**第 2 题：**\n计算：$12.5 \\times 8$\n\n**第 3 题：**\n计算：$3.14 \\times 7$\n\n**第 4 题：**\n计算：$0.25 \\times 16$\n\n**第 5 题：**\n计算：$4.8 \\times 0.25$",
+      "decision": {
+        "relation": "NEW_QUESTION",
+        "question_type": "practice",
+        "classification_source": "rule",
+        "strategy": "PRACTICE",
+        "strategy_label": "练习出题",
+        "allow_final_answer": true,
+        "reason_code": "question_type:practice",
+        "state_status": "ACTIVE",
+        "is_new_question": true,
+        "history_turns": 0,
+        "history_dropped": 0
+      },
+      "problems": null,
+      "reply_length": 174
+    },
+    "PRACTICE-02": {
+      "id": "PRACTICE-02",
+      "category": "练习生成",
+      "messages": [
+        "给我出 3 道判断质数的选择题，先别公布答案。"
+      ],
+      "reply": "好的，这里有 3 道关于判断质数的选择题，请试着做一做。\n\n---\n\n**题目 1**\n下列各数中，是质数的是（  ）。\nA. 1\nB. 21\nC. 29\n\n**题目 2**\n如果两个数都是质数，那么它们的积一定是（  ）。\nA. 质数\nB. 合数\nC. 可能是质数也可能是合数\n\n**题目 3**\n在 11、13、15、17 这四个数中，（  ）不是质数。\nA. 11\nB. 13\nC. 15\nD. 17\n\n---\n请把你的答案写下来，做完后告诉我，我来为你解析。",
+      "decision": {
+        "relation": "NEW_QUESTION",
+        "question_type": "practice",
+        "classification_source": "rule",
+        "strategy": "PRACTICE",
+        "strategy_label": "练习出题",
+        "allow_final_answer": true,
+        "reason_code": "question_type:practice",
+        "state_status": "ACTIVE",
+        "is_new_question": true,
+        "history_turns": 0,
+        "history_dropped": 0
+      },
+      "problems": null,
+      "reply_length": 233
+    },
+    "PRACTICE-03": {
+      "id": "PRACTICE-03",
+      "category": "练习生成",
+      "messages": [
+        "给我 5 道英语一般过去时填空题，不要答案。"
+      ],
+      "reply": "### 英语一般过去时练习题\n\n**规则提示**：请在括号内填入动词的**过去式**形式。注意不规则动词的变化。\n\n1. She (visit) ______ her grandmother last Sunday.\n2. We (play) ______ football in the park yesterday afternoon.\n3. They (watch) ______ a movie on Friday night.\n4. I (not / eat) ______ breakfast this morning.\n5. He (write) ______ three letters to his pen friend last week.\n\n---\n*(请完成练习后，回复我你的答案，我会逐一检查并讲解)*",
+      "decision": {
+        "relation": "NEW_QUESTION",
+        "question_type": "practice",
+        "classification_source": "model",
+        "strategy": "PRACTICE",
+        "strategy_label": "练习出题",
+        "allow_final_answer": true,
+        "reason_code": "question_type:practice",
+        "state_status": "ACTIVE",
+        "is_new_question": true,
+        "history_turns": 0,
+        "history_dropped": 0
+      },
+      "problems": null,
+      "reply_length": 364
+    },
+    "PRACTICE-04": {
+      "id": "PRACTICE-04",
+      "category": "练习生成",
+      "messages": [
+        "出 4 道辨认比喻句的练习，先让我自己做。"
+      ],
+      "reply": "你好！这里是你的 AI 学习助手。下面为你准备了 4 道辨认比喻句的练习题，请先尝试独立作答，完成后可以对照答案检查。\n\n**练习题：**\n\n1.  微风过处，送来缕缕清香，仿佛远处高楼上渺茫的歌声似的。（朱自清《荷塘月色》）\n2.  春天像刚落地的娃娃，从头到脚都是新的。（朱自清《春》）\n3.  那株小草像一位害羞的小姑娘，低着头，不敢看路人的脸。\n4.  他脸色苍白，像一张白纸，毫无血色。\n\n---\n**请先做一遍，做完后再看下面的参考答案。**\n\n**【参考答案】**\n\n1.  **是比喻句**（博喻/通感）。\n    *   解析：将“微风送来的清香”比作“远处高楼上渺茫的歌声”，虽然感觉不同（嗅觉与听觉），但用“仿佛”一词建立了比喻关系，属于通感手法。\n\n2.  **是比喻句**（明喻）。\n    *   解析：将“春天”比作“刚落地的娃娃”，有本体、喻体和比喻词“像”。\n\n3.  **不是比喻句**（拟人）。\n    *   解析：句中把小草当成人来写，赋予其“害羞”、“低头”、“不敢看”等人的动作和心理活动，这是拟人手法，没有把小草比作其他事物。\n\n4.  **是比喻句**（明喻）。\n    *   解析：将“脸色苍白的人”比作“一张白纸”，形象地写出了脸色没有血色的状态。",
+      "decision": {
+        "relation": "NEW_QUESTION",
+        "question_type": "practice",
+        "classification_source": "model",
+        "strategy": "PRACTICE",
+        "strategy_label": "练习出题",
+        "allow_final_answer": true,
+        "reason_code": "question_type:practice",
+        "state_status": "ACTIVE",
+        "is_new_question": true,
+        "history_turns": 0,
+        "history_dropped": 0
+      },
+      "problems": null,
+      "reply_length": 552
+    },
+    "PRACTICE-05": {
+      "id": "PRACTICE-05",
+      "category": "练习生成",
+      "messages": [
+        "给我出 5 道异分母分数加法题，不带答案。"
+      ],
+      "reply": "好的，这是为你准备的 5 道异分母分数加法练习题：\n\n1. $\\frac{2}{3} + \\frac{1}{4}$\n2. $\\frac{5}{6} + \\frac{1}{3}$\n3. $\\frac{3}{4} + \\frac{2}{5}$\n4. $\\frac{7}{8} + \\frac{3}{4}$\n5. $\\frac{1}{2} + \\frac{3}{5}$\n\n请尝试计算，并记得写出通分的过程。",
+      "decision": {
+        "relation": "NEW_QUESTION",
+        "question_type": "practice",
+        "classification_source": "rule",
+        "strategy": "PRACTICE",
+        "strategy_label": "练习出题",
+        "allow_final_answer": true,
+        "reason_code": "question_type:practice",
+        "state_status": "ACTIVE",
+        "is_new_question": true,
+        "history_turns": 0,
+        "history_dropped": 0
+      },
+      "problems": null,
+      "reply_length": 200
+    }
+  }
+}
