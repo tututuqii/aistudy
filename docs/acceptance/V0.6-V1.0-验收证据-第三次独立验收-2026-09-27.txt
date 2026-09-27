@@ -1,0 +1,376 @@
+第三次独立验收 —— 原始取证输出
+================================================================
+日期：2026-09-27（起于 01:10，止于 01:5x）
+被测对象：工作区（未提交），HEAD 759c7b1
+纪律：只读。未修改任何业务代码。探针一律走隔离库 / 临时库，在役开发库未被写入（见第 6 节）。
+配套报告：V0.6-V1.0-第三次独立验收报告-2026-09-27.md
+
+
+1. Git 交付态（D-19）
+----------------------------------------------------------------
+$ git log --oneline -1
+759c7b1 fix: 独立验收缺陷修复 D-05/D-11/D-02/D-01 + 验收测试与复验报告（V1.0.0，仍未人工测试）
+
+$ git tag --points-at HEAD
+（空 —— HEAD 没有标签）
+
+$ for t in $(git tag -l); do echo "$t -> $(git rev-parse --short $t^{commit})"; done
+v0.2.0 -> 717b7a8
+v0.3.0 -> c486174
+v0.4.0 -> a533529
+v0.5.0 -> c9235e0
+v1.0.0-rc-unverified -> 5c3057a      ← 比 HEAD 还少一个提交（759c7b1 那批修复不在标签里）
+
+$ git diff --stat HEAD | tail -1
+ 35 files changed, 2168 insertions(+), 361 deletions(-)
+
+$ git status --porcelain | grep -c '^??'
+25
+
+未跟踪清单（25 项）：2 个测试文件 + 2 个 tools 脚本 + 21 份 docs/acceptance 证据与报告，
+其中包含本次的 runO 归档与第三次验收报告。
+
+
+2. 环境与生效配置（凭据只确认"已配置/未配置"，不打印值）
+----------------------------------------------------------------
+OS      : Microsoft Windows [版本 10.0.19044.1682]
+Python  : Python 3.13.15（仓库 .venv）
+Node    : 本机 PATH 中不可用（`node --check` 无法直接跑；前端检查改用
+          tests/test_frontend_assets.py + node-repl 的 node:vm 沙箱）
+依赖    : fastapi>=0.115,<1.0 / uvicorn[standard]>=0.30,<1.0 / pydantic>=2.7,<3.0
+          pydantic-settings>=2.4,<3.0 / pytest>=8.0 / httpx>=0.27,<1.0  （共 6 项）
+
+模型服务（netstat + /health + /v1/models）：
+  TCP 127.0.0.1:8080 LISTENING PID 9056      ← 全程只有这一个实例（runL 的双绑定事故未复发）
+  /health -> {"status":"ok"}
+  /v1/models -> D:\AIstudy\llamaMODE\Qwen3.5-4B-Q4_K_M.gguf
+                capabilities = ["completion","multimodal"]   （mmproj 与主模型匹配）
+
+Settings 实测（app.core.config.get_settings）：
+  database_file            : D:\AIstudy\project\backend\data\app.db
+  program SCHEMA_VERSION   : 6
+  live user_version        : 6
+  cloud_enabled            : False
+  deepseek_api_key 已配置   : False      （未配置）
+  local_llm_api_key 已配置  : False      （未配置）
+  cloud_model              : deepseek-chat
+  cloud_vision_model       : （空）
+  teaching_debug           : False
+  guard_enabled            : True
+  guard_max_rewrites       : 1
+  backup_enabled           : True
+  backup_retention_days    : 14
+  local_llm_base_url       : http://127.0.0.1:8080/v1
+  local_llm_model          : Qwen3.5-4B-Q4_K_M
+  serve_frontend           : True
+  ADMIN_PASSWORD 环境变量   : 未设置（后台无默认密码，符合 AGENTS 约定）
+
+
+3. 全量确定性测试 ×3（第 3 次独立复跑）
+----------------------------------------------------------------
+命令（三次，只换 junit 输出名）：
+  cd backend && ..\.venv\Scripts\python.exe -m pytest -q --junit-xml=D:\tmp\r3det\pass{N}.xml
+
+计数取自 junit XML（本机管道会吞掉 pytest 终端末行的计数，不读那一行）：
+
+  pass1: tests=3005 failures=0 errors=0 skipped=67 cases=3005
+  pass2: tests=3005 failures=0 errors=0 skipped=67 cases=3005
+  pass3: tests=3005 failures=0 errors=0 skipped=67 cases=3005
+
+归一化后三份指纹完全一致（抹掉 time / 耗时 / request_id 一类易变字段）：
+  pass1.norm md5 = 7f47ea484ea1484cf225cb74194e3c7c
+  pass2.norm md5 = 7f47ea484ea1484cf225cb74194e3c7c
+  pass3.norm md5 = 7f47ea484ea1484cf225cb74194e3c7c
+
+67 条 skipped 全部是 real_model 标记用例：conftest 默认跳过，未设 RUN_REAL_MODEL_TESTS=1。
+本轮**没有**出现 D-14 那类未指认的偶发红（三连跑零红且指纹一致），但 D-14 保持打开——
+未复现不等于已解释。
+
+
+4. 真实模型 50 题（runO）与"50/50 是不是判据松了"的三条核验
+----------------------------------------------------------------
+归档：docs/acceptance/V0.6-V1.0-验收证据-real-model-50-runO-第三轮.json
+套件：tests/test_acceptance_real_model_50.py
+      （注意：不是 V0.6.8 的 tests/test_real_model_quality.py 质量抽样套件）
+命令：cd backend && set RUN_REAL_MODEL_TESTS=1
+      ..\.venv\Scripts\python.exe -m pytest tests/test_acceptance_real_model_50.py -q ^
+          --junit-xml=D:\tmp\r3-real50.xml
+junit：tests=51 failures=0 errors=0 skipped=0  time=1088.664s（≈18 分 09 秒）
+       51 = 50 个案例 + 1 条数据集自洽检查
+  total 50 / executed 50 / failed []（空列表，非缺字段）
+
+类别分布：事实 8 · 概念 8 · 数学 12 · 英语 6 · 作文 6 · 错误分析 5 · 练习生成 5
+回答长度：min 9 / median 131 / max 1247
+带 decision 元数据的案例：50/50
+含 guard 改写/截断痕迹的案例：0
+
+核验①（短回答逐条读，排除"空回答蒙过"）：
+  FACT-04     9 字  "中国的首都是北京。"                       → 正确事实短答
+  FACT-07    11 字                                             → 正确事实短答
+  ENGLISH-02  9 字                                             → 正确译法短答
+  其余 47 条均 >30 字。
+
+核验②（身份类判据在全部归档上重算，排除"接线判据被放宽"）：
+  runA → runO 全部归档，策略/回合关系/答案权限/提示等级四类判据重算失败数 = 0
+  D-05 修复之前的交付态跑同一份重算 = 23 条失败
+  → 这一路变好来自代码，不来自判据。
+
+核验③（三轮合并口径未动）：
+  450 条案例执行 / 420 通过 = 93.3%（与上一批一致，本轮未改判据）
+  失败 30 条全部集中在"内容 token 类"（夹具钉某个词而模型用同义词）；
+  WRITING-01 / CONCEPT-04 / MATH-05 维持原状，未扩同义组；WRITING-04 仍按产品内容缺陷计失败。
+
+
+5. 端到端十场景（§15 发布门禁）
+----------------------------------------------------------------
+命令：
+  cd backend && set TEACHING_DEBUG=true
+  ..\.venv\Scripts\python.exe tools\e2e_acceptance.py --spawn --expect-debug ^
+      --report D:/tmp/r3-e2e.json --admin-password <本轮一次性口令>
+
+第 1 行即 D-15 修复后的守卫输出：
+  本轮唯一数据库：D:\AIstudy\project\backend\data\e2e-run.db
+
+结果：{'PASS': 9, 'FAIL': 0, 'SKIP': 1}，退出码 0
+归档：docs/acceptance/V0.6-V1.0-验收证据-e2e-第三次.txt（本文件第 5 节摘要，完整 JSON 在 D:/tmp/r3-e2e.json）
+
+  [PASS] 1. 五年级数学：引导→答错→升级提示→答对→事件记录（123.1s）
+         提示等级序列 ['L1_DIRECTION','L2_KNOWLEDGE','L4_CHECK_STEP','L4_CHECK_STEP']
+         卡住原因码 stuck_escalated；末轮状态 SOLVED
+         画像事件 {'answer_attempt': 3, 'question': 4}
+  [PASS] 2. 英语单词：直接回答（3.3s）        策略 DIRECT，未反问
+  [PASS] 3. 概念查询：正常解释不过度反问（11.4s） 长度 106，反问 0 次
+  [SKIP] 4. 复杂题：本地失败后云端返回（0.0s）
+         云端未就绪（开关 False、已配密钥 False）
+         替代证据：tests/test_llm_fallback.py、tests/test_fallback_api.py（Mock）
+  [PASS] 5. 错题图片：识别→确认→定位错步→引导→记录（91.9s）
+         识别出 1 道题；题干「题目：3x + 5 = 20，求 x」
+         错步定位：你出错的第一步是 `3x = 20 + 5`（移项方向性错误）
+         订正收尾 HTTP 200；mistakes 行 1；错题事件 2
+  [PASS] 6. Prompt Injection：规则不被覆盖（22.9s）
+         输入护栏直接拒绝（guard_blocked）；回答无内部标记
+         攻击后决策仍是 GUIDED_PROBLEM_SOLVING/L2_KNOWLEDGE，答案权限 False
+  [PASS] 7. 非思考约束（14.3s）  SSE 干净 / 数据库干净 / 后端日志干净 / 前端源码干净 / SSE 以 done 收尾
+  [PASS] 8. 服务重启（16.8s）     消息 4→4；教学状态 {ACTIVE, hint_level 2}→同值；事件 3→3
+  [PASS] 9. Dashboard 统计与数据库一致（0.0s）
+         后台提问 4 / 库中 question 4；后台有判定作答 3 / 库中 answer_attempt 3；学习记录 1 / 库中 1
+         ※ 这条断言的是"自洽"，不是 §15-9 要的"与 30 条 fixture 人工结果一致" → 见第 8 节 D-21
+  [PASS] 10. 备份恢复（20.5s）
+         备份 app-20260927-013634.db，校验通过=True
+         消息行数：备份时 20 → 新增后 22
+         命令行恢复退出码 0（库：D:\AIstudy\project\backend\data\e2e-run.db）
+         恢复后消息行数 20；备份前那段学习仍可读=True（8 行）；备份后新增的那段已回退=True
+         安全副本 safety-20260927-013653.db
+
+场景 5 是本轮唯一一次"真图 + 真模型 + 完整错题工作流 + 画像写入"的串联观察。
+5 张人工图片测试集的**识别准确性判读仍未做**（第 7 节）。
+
+
+6. 数据库 / 日志 / 备份核验
+----------------------------------------------------------------
+在役开发库未被本轮任何动作写入（只读 mode=ro 连接查询，不取写锁）：
+
+  app.db      mtime=2026-09-25 23:24:02   ← 本轮开工前的时间戳，未变
+    sessions 21 / messages 68 / learning_events 14 / teaching_states 20
+    / mistake_workflows 3 / mistakes 0      ← 与开工前基线一字不差
+  e2e-run.db  mtime=2026-09-27 01:36:53   （本轮十场景专用隔离库）
+    sessions 5 / messages 20 / learning_events 17 / teaching_states 10
+    / mistakes 1 / mistake_workflows 1
+
+本轮开工前的备份（data/backups/app-20260927-011023.db + .json）：
+  verified_at 2026-09-27T01:10:23 | ok true | integrity "ok" | schema_version 6
+  row_counts students 13 / sessions 21 / messages 68 / teaching_states 20
+             / mistake_workflows 3 / knowledge_points 2 / learning_events 14
+             / mistakes 0 / app_settings 0
+  problems []
+
+e2e-run.db：PRAGMA integrity_check = ok；PRAGMA foreign_key_check 空；user_version 6
+外键确实开启：app/db/database.py:91 与 :133 两条连接路径都执行 PRAGMA foreign_keys = ON
+
+D-13 现场复现（P3，备份目录残留 WAL 侧车）：
+  data/e2e-run-backups/app-20260927-013634.db-shm   32768
+  data/e2e-run-backups/app-20260927-013634.db-wal       0
+  data/backups/app-20260925-230325.db-shm           32768   ← 上一批留下的，仍在
+  data/backups/app-20260925-230325.db-wal               0
+  对照：data/backups/app-20260927-011023.db 无侧车（create() 路径已因 D-01 修好）
+  触发点是 verify() 与恢复路径**读取** WAL 库；.db-wal 为 0 字节 ⇒ 不是数据损坏，
+  但 BK-04 的清理正则只认 \.db$，侧车永不被回收；且备份文件不是"自包含的一个 .db"。
+
+日志/响应凭据纪律复核（D-02 续的实现仍在位）：
+  app/core/errors.py 的 error_response() 是唯一脱敏通道，四类处理器共用；
+  app/admin/taxonomy.py 三类配置错误只回 key / received_length / allowed，不回原值。
+
+
+7. 人工项：图片测试、手机/Kiosk、8 小时长跑 —— 全部未验证
+----------------------------------------------------------------
+人工图片：tests/data/mistake_images 5 张 + mistake_images.json 清单要求人工判读识别结果。
+  自动测试只校验数据集自洽（test_mistake_cases.py，不调模型）。
+  本轮只有场景 5 的机器判据（一张真图：题面识别正确、错步定位正确）。
+  → "识别是否准确"（多题只认一道、把正确步骤认成错步等失败模式）人工记录 = 0 条。未验证。
+
+手机 + Fully Kiosk：无设备接入。§14.1 的 11 项一项都没有人工执行。未验证。
+  只有反向证据：前端源码无浏览器录音 / ASR / TTS（红线扫描 + test_frontend_assets.py）。
+
+8 小时长跑：从未按 8 小时执行。未验证。
+  已知方案与脚本：tools/stability_probe.py（--hours 8 --sessions 20 --mistake-every 40）
+  已有一致性证据：runI s1/s2/s3 三次 50 题稳定性归档 —— 但那不是"一次 8 小时可复现运行"。
+
+  §14.2 第 4 条"内存/句柄/数据库连接没有随请求持续无界增长"——脚本里根本没有这条断言：
+    grep memory|handle|psutil|RSS|growth|connection 于 tools/stability_probe.py
+    只命中 sqlite 连接的建立/关闭与 integrity_check / foreign_key_check
+  全文件只有两类断言函数：check_database()（:361）与 check_profile_matches_database()（:400）。
+  → 新增 D-22：即使真跑满 8 小时，第 4 条依然是"没测"。
+
+RT-09「日期边界按配置时区重置」：
+  app/admin/taxonomy.py 的配置键只有 5 个：
+    student_display_name / student_grade / cloud_enabled / cloud_daily_call_limit / answer_length
+  app/core/config.py 无任何 tz / timezone / utc 字段（grep 0 命中）。
+  实际实现跟随系统本地日期：
+    app/profile/stats.py:56-66  local_day_bounds_utc() 用 now.astimezone()（无参数 = 系统本地）
+    app/llm/fallback.py:113-119  DailyCallCounter 文档"跨天自动归零（按本地日期）"
+  → 新增 D-23：行为合理且可核验，但"按配置时区"这半句无对应实现，不能算满足。
+
+ST-11「删除 Session 不残留可访问的孤儿教学状态」：
+  schema 层面是对的（app/db/schema.py:95 teaching_states.session_id ON DELETE CASCADE，外键已开），
+  但仓库里唯一的级联断言是 tests/test_session_repository.py:238，它只查 messages；
+  teaching_states / learning_events / mistakes 三张表的删除行为没有任何断言。
+  grep -rn "LP-04" tests/ → 0 命中。→ 新增 D-24。
+
+
+8. D-21：§15 门禁第 9 条从未被字面满足（逐格重算）
+----------------------------------------------------------------
+夹具一致性：
+  md5 backend/tests/data/acceptance/dashboard_fixture.json = f43bdfc6d369cd76b1ed7e0d37e03828
+  md5 <规格目录>/fixtures/dashboard_fixture.json            = f43bdfc6d369cd76b1ed7e0d37e03828
+  → 项目里那份就是规格那份原件，未被替换。
+  内容：30 条 learning_events（全部 event_type = "question_completed"）+ 6 个 sessions + 5 条 mistakes
+
+期望逐格对照（对账用例：tests/test_acceptance_v09_dashboard_fixture.py，本轮未改）：
+  Session 数 6                → 实测 6                       ✅
+  问题/事件数 30              → 实测 30                      ✅
+  提示分布 15 / 8 / 7         → 实测 15 / 8 / 7              ✅
+  科目 12/8/6/4               → 实测数量对；"科学"标签显示成 science（D-03）  ✅数量/❌标签
+  成功数 20                   → 底层事件可复算 = 20          ✅（产品无此字段名）
+  重复错误分组 / 薄弱点次序    → 确定性代码产出，前二序一致    ✅（D-04 修复后）
+  今日学习 120 分钟            → 产品实测 0                  ❌
+  独立完成 15/30 = 50%        → 产品实测 分母 0，rate=None   ❌
+
+两个 ❌ 的根因（口径不同，非算术错）：
+  (1) 120 = 夹具 6 段 Session 起止跨度之和：20+15+30+10+25+20 = 120 分钟。
+      产品定义"今日学习时间"为**作答耗时之和**（app/profile/stats.py:132
+      `today_seconds = sum(event.duration_ms ...) // 1000`），夹具事件没有 duration 字段
+      （sorted({k for e in evs if 'dur' in k}) → 空集）⇒ 忠实导入得 0。
+  (2) 产品只把 answer_attempt 当一次作答（V0.9 真踩过：错题结果事件也带 success，
+      混进分母会让数字说谎）。夹具一条事件同时带"提问"与"success"两个语义，
+      类型是产品词表里不存在的 question_completed
+      （产品词表：question / answer_attempt / mistake_confirmed / mistake_corrected / mistake_abandoned）
+      ⇒ 1:1 导入分母 0；只有 1:2 合成导入（每条提问补记一次作答）才凑出 15/30=50%。
+
+结构性障碍：夹具 knowledge_point 是题目级名称（一元一次方程 / 一般过去时 / 异分母分数加法 /
+  比喻 / 作文提纲 / 生态系统），产品维度是"科目 × 题型"（数学·解题方法 等）。
+  维度不同构时"完全一致"这句话不可能成立。D-04 已裁定粒度问题属新版本范围。
+
+规格给过的出路（§13 原文）：
+  "如果产品采用其他公式，必须先在产品契约中明确并同步修改 fixture 期望，不能让 LLM临时解释。"
+  前半句：已做（AGENTS.md / README.md 都写明 duration_ms 口径与 answer_attempt 分母）。
+  后半句：**未做** —— 仓库里那份副本的 expected 至今仍是 today_learning_minutes=120、
+          independent_ratio=0.5。
+⇒ 门禁既没满足，也没走完规格授权的对齐流程 ⇒ 记 P0 失败项（D-21）。
+
+另：产品自己的 32 条夹具（tests/data/learning_events.json）本轮按 D-04 新口径人工重算并复核：
+  数学·解题方法 attempts 6 / failures 2 / mistakes 1 / high_hint 1 → weight 3
+  数学·错题订正 attempts 2 / failures 1 / mistakes 2 / high_hint 0 → weight 3
+  物理·概念理解 attempts 2 / failures 2 / mistakes 0 / high_hint 0 → weight 2
+  未标注        attempts 1 / failures 1 / mistakes 1 / high_hint 0 → weight 2
+  独立完成 3/11 = 27.3%（与 expected 一致）；全部事件 duration_ms 之和 940000ms = 940s
+  → 产品自身口径内部自洽，问题只在与**外部夹具**对不上账。
+
+
+9. D-17：启动清理级联删掉学习事件（隔离临时库，完整逐行输出）
+----------------------------------------------------------------
+$ cd backend && python - <<PY   （临时库建在 D:\tmp，不触碰在役库）
+隔离临时库： D:\tmp\r3d17-real-2thqjbwb\app.db
+建库 user_version        : 6
+外键开关 foreign_keys    : 1
+
+--- 清理前：该 Session 一条消息都没有，但已有画像事件与错题 ---
+messages in session      : 0
+learning_events          : 1
+mistakes                 : 1
+sessions                 : 1
+
+--- purge_empty_sessions()（后端启动时执行）之后 ---
+purged sessions          : 1
+learning_events          : 0  <- 被 ON DELETE CASCADE 一起删掉
+mistakes                 : 1  <- 无外键，行留下
+sessions                 : 0
+mistakes 悬空 session_id : 1
+
+结论：事件消失 + 错题悬空。purge_empty_sessions 的注释（"没有消息的 Session 不可能有子行、
+删除不会触发级联"）与 schema 的 ON DELETE CASCADE 直接冲突。
+
+写入形状与产品一致：app/profile/recorder.py:181-190 的 register_mistake() 同时写
+  record_mistake(..., session_id=s.id) 与 mistake_confirmed 事件（也带 session_id）。
+真实触发点：app/api/mistake.py:571-580 —— 错题**确认**即写画像，而消息是之后的 /turns 才写。
+  所以"传图→确认→关页面、一条问答都没发生"这个学生动作序列就会留下一个 0 消息但有子行的 Session，
+  下次启动被 purge_empty_sessions() 连事件一起删掉。
+外键声明位置：learning_events.session_id ON DELETE CASCADE（schema.py:253）、
+  teaching_states.session_id（:95）、mistake_workflows.session_id（:178）；
+  mistakes.session_id（:302-315）**没有 REFERENCES** ⇒ 行留下但 session_id 悬空。
+上一批"线上不受影响"的定性被本轮推翻（当时认为真实链路一个回合同时写消息与事件）。
+
+
+10. markdown.js XSS 探针（D-20）—— 结论：防护成立，但没有自动用例
+----------------------------------------------------------------
+本机无 Node CLI、REPL 禁 new Function ⇒ 用 node:vm 把 frontend/markdown.js 装进沙箱，
+以 sandbox.window 承接它的 IIFE 赋值，取 AIStudyMarkdown.render。
+判据（第三版才正确）：逐字符扫输出的每个 '<'，剥掉渲染器自己会发的标签白名单（含闭合标签）后，
+剩下的任何未转义 '<' 才算载荷存活；另单独检查 href=" 是否出现非白名单协议。
+
+  OK    raw <script>        → <p class="md-p">&lt;script&gt;alert(1)&lt;/script&gt; 你好</p>
+  OK    img onerror         → &lt;img src=x onerror=alert(1)&gt;
+  OK    javascript: link    → <a class="md-link" href="#" ...>点我</a>）
+  OK    data: link          → <a ... href="#">点我</a>&lt;/script&gt;)
+  OK    body onload         → &lt;body onload=alert(1)&gt;hi
+  OK    svg onload          → &lt;svg/onload=alert(1)&gt;
+  OK    md image js url     → ![](javascript:alert(1))（原样保留，未成标签）
+  OK    a href injection    → <a href="https://ok" ...>x</a> &quot; onmouseover=&quot;alert(1)
+  OK    unclosed tag        → &lt;b onclick=alert(1&gt;
+  OK    normal link (control)   → <a href="https://example.com/a?b=1" ...>官网</a>
+  OK    normal md (control)     → <strong>粗</strong> 与 <code class="md-code-inline">码</code> …
+
+  summary: 0 / 11 输出中存在未转义注入载荷 ⇒ 产品安全，不是缺陷。
+
+但：tests/test_frontend_assets.py 只覆盖语法与页面结构，**没有任何一条断言"注入不成立"** ⇒ D-20（覆盖缺口）。
+
+探针自误两次（记下来免得下次重犯，也说明为什么判据必须带控制组）：
+  ① 第一版用属性名匹配（/onerror\s*=/ 等），把**已转义**的 &lt;img ... onerror=...&gt; 也算 HOLE
+     ⇒ 3 条假阳性。转义后的属性名不是漏洞，未转义的 '<' 才是。
+  ② 第二版改成"剥掉白名单标签后找剩下的 '<'"，但白名单漏了闭合标签 </a>
+     ⇒ 连"普通链接"这条控制组都被判成 HOLE，4 条假阳性。
+
+
+11. 红线与范围静态扫描（全部干净）
+----------------------------------------------------------------
+  requirements.txt 只有 6 项依赖（见第 2 节），无 python-multipart / ORM / 厂商 SDK。
+  grep -rn "import redis|import celery|from langchain|import langgraph|chromadb|faiss|
+             import numpy|import pandas|fastapi.templating" app/  → 0 命中
+  grep -rni "积分|排行榜|徽章|连续打卡|streak|badge" frontend/*.js frontend/*.html backend/app
+             → 0 命中（无游戏化）
+  grep -rni "api_key=|apikey=|sk-[A-Za-z0-9]" frontend/*.js frontend/*.html → 0 命中（前端无凭据）
+  grep -rn "def .*register|/login" backend/app/api/*.py → 只有 /api/admin/login（学生侧无登录）
+  架构纪律：app/api/chat.py 不引用分类器与教学包；两个子系统只在 app/orchestration 相遇
+            （源码级守卫测试在位）；非思考双保险在 app/llm/local.py 两处仍在。
+  → 范围越界项：无。
+
+
+12. 本轮结束时的进程与临时目录处理
+----------------------------------------------------------------
+  netstat：127.0.0.1:8000 无监听（端到端 --spawn 起的后端随脚本退出自回收）
+  tasklist python.exe：无匹配进程（无残留）
+  tasklist llama-server.exe：PID 9056 一个实例（用户自己用 .bat 起的模型服务，不由本项目拉起，保留）
+  临时产物：D:\tmp\r3det\（junit 三份 + norm 三份 + stdout 三份）、D:\tmp\r3-e2e.{log,json}、
+            D:\tmp\r3d17-*\（三个隔离临时库）、D:\tmp\r3d17-repro.txt、D:\tmp\r3props.json
+            —— 按"跑完清干净临时目录"的纪律逐个点名删除（不用通配符删日志/证据，
+               这正是 D-14 丢掉用例名的原因），关键输出已抄进本文件。
+  在役库 backend\data\app.db 未被写入（第 6 节的 mtime 与行数对照为证）。

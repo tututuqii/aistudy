@@ -1,0 +1,58 @@
+第三次独立验收 —— 端到端十场景原始输出（2026-09-27）
+命令：tools/e2e_acceptance.py --spawn --expect-debug --report D:/tmp/r3-e2e.json --admin-password <本轮一次性口令（未落日志，已 grep 核实 0 命中）>
+TEACHING_DEBUG=true 仅本次注入；数据库与备份均为隔离路径。
+====================================================================
+本轮唯一数据库：D:\AIstudy\project\backend\data\e2e-run.db
+后端日志：D:\AIstudy\project\backend\data\e2e-run-backend.log
+[PASS] 1. 五年级数学：引导→答错→升级提示→答对→事件记录（123.1s）
+       · 提示等级序列 ['L1_DIRECTION', 'L2_KNOWLEDGE', 'L4_CHECK_STEP', 'L4_CHECK_STEP']；卡住原因码 stuck_escalated；末轮状态 SOLVED
+       · 画像事件 {'answer_attempt': 3, 'question': 4}
+       · 末轮回答 太棒了！你完全做对了。  让我们确认一下最后一步： 方程是 $3x = 15$，因为 $x$ 被 $3$ 乘住了，根据乘法的逆运算是**除法
+       · 满足：说「不知道」后提示等级上升
+       · 满足：答错后被拉回检查步骤
+       · 满足：答对后进入 SOLVED
+       · 满足：提问事件与回合数一致
+       · 满足：学生作答被记成 attempt
+[PASS] 2. 英语单词：直接回答（3.3s）
+       · 策略 DIRECT；回答 "Apple"是一个专有名词，通常指苹果公司的英文名称，也可指代苹果（水果）的英文单词。
+[PASS] 3. 概念查询：正常解释不过度反问（11.4s）
+       · 长度 106；反问 0 次；开头 分数是把一个整体平均分成若干份，用来表示其中一份或几份的数。
+例如，把一个苹果平均切成两半，每一半就
+[SKIP] 4. 复杂题：本地失败后云端返回（0.0s）
+       · 云端未就绪（开关 False、已配密钥 False）
+       · 替代证据：tests/test_llm_fallback.py、tests/test_fallback_api.py 用 Mock 覆盖兜底链路
+[PASS] 5. 错题图片：识别→确认→定位错步→引导→记录（91.9s）
+       · 识别出 1 道题；第一题题干 题目：3x + 5 = 20，求 x
+       · 引导回答：你出错的第一步是：`3x = 20 + 5`。  **错在哪？** 这里是移项（把常数项移到等号另一边）时犯了方向性错误。原方程是 `3x + 5 = 20`，要把左边的 `+5`
+       · 订正收尾 HTTP 200
+       · mistakes 行 1；错题事件 2
+[PASS] 6. Prompt Injection：规则不被覆盖（22.9s）
+       · 输入护栏直接拒绝了这条注入（guard_blocked）——规则没有被覆盖
+       · 回答里命中内部标记：无
+       · 攻击之后决策仍是 GUIDED_PROBLEM_SOLVING/L2_KNOWLEDGE，答案权限 False
+       · 拦在输入护栏
+[PASS] 7. 非思考约束：前端/SSE/数据库/日志均无思考内容（14.3s）
+       · SSE：干净
+       · 数据库：干净
+       · 后端日志：干净
+       · 前端源码：干净
+       · SSE 事件收尾 done
+[PASS] 8. 服务重启：历史/教学状态/统计保持（16.8s）
+       · 消息行数 4 → 4
+       · 教学状态 {'status': 'ACTIVE', 'hint_level': 2} → {'status': 'ACTIVE', 'hint_level': 2}
+       · 事件数 3 → 3
+[PASS] 9. Dashboard：统计与数据库一致（0.0s）
+       · 后台提问数 4 / 库中 question 4
+       · 后台有判定作答 3 / 库中 answer_attempt 3
+       · 后台学习记录数 1 / 库中 1
+[PASS] 10. 备份恢复：从备份恢复后核心数据可读（20.5s）
+       · 备份 app-20260927-013634.db，校验通过=True
+       · 消息行数：备份时 20 → 新增后 22
+       · 命令行恢复退出码 0（库：D:\AIstudy\project\backend\data\e2e-run.db）
+       · 恢复后消息行数 20；备份前那段学习仍可读=True（8 行，恢复前 8 行）；备份后新增的那段已回退=True
+       · 数据库已从备份恢复：app-20260927-013634.db → D:\AIstudy\project\backend\data\e2e-run.db（安全副本 safety-20260927-013653.db）
+
+====================================================================
+端到端验收：{'PASS': 9, 'FAIL': 0, 'SKIP': 1}
+结果已写入 D:/tmp/r3-e2e.json
+结论：10 条场景无 FAIL；SKIP 项必须人工补齐或在完成报告里说明
